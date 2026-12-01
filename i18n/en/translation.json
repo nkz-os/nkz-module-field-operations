@@ -166,7 +166,21 @@
   },
 
   "siex": {
-    "register": "Register in SIEX"
+    "register": "Register in SIEX",
+    "refused": {
+      "treatment_not_valid": "The treatment does not meet the legal conditions of the product (authorisation, crop, pest, dose or pre-harvest interval).",
+      "record_withdrawn": "This SIEX record was withdrawn; restore it from the CUE notebook.",
+      "record_in_submission": "The record is already in a submission to the administration and cannot be changed.",
+      "operation_not_completed": "Only completed operations can be registered.",
+      "operation_type_mismatch": "This type of operation is not registered in SIEX.",
+      "one_product_per_operation": "Record one operation per product: mixtures are not supported yet.",
+      "rate_not_a_number": "The rate is not a valid number.",
+      "operation_date_missing": "The operation has no date.",
+      "parcel_not_found": "The parcel of the operation cannot be found.",
+      "aplicador_not_found": "The applicator does not exist or is not active.",
+      "generic": "Could not register in SIEX. Try again later.",
+      "forbidden": "Only a field manager or an administrator can register in SIEX."
+    }
   },
 
   "photo": {

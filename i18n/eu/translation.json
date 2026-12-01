@@ -157,7 +157,21 @@
   },
 
   "siex": {
-    "register": "SIEXen Erregistratu"
+    "register": "SIEXen Erregistratu",
+    "refused": {
+      "treatment_not_valid": "Tratamenduak ez ditu produktuaren baldintza legalak betetzen (baimena, laborea, izurria, dosia edo segurtasun-epea).",
+      "record_withdrawn": "SIEX erregistro hau baja eman zen; berreskuratu CUE koadernotik.",
+      "record_in_submission": "Erregistroa administraziorako bidalketa batean dago jada eta ezin da aldatu.",
+      "operation_not_completed": "Amaitutako eragiketak bakarrik erregistra daitezke.",
+      "operation_type_mismatch": "Eragiketa mota hau ez da SIEXen erregistratzen.",
+      "one_product_per_operation": "Erregistratu eragiketa bat produktu bakoitzeko: nahasketak ez dira oraindik onartzen.",
+      "rate_not_a_number": "Dosia ez da zenbaki baliozkoa.",
+      "operation_date_missing": "Eragiketak ez du datarik.",
+      "parcel_not_found": "Ez da eragiketaren lursaila aurkitzen.",
+      "aplicador_not_found": "Aplikatzailea ez dago edo ez dago aktibo.",
+      "generic": "Ezin izan da SIEXen erregistratu. Saiatu berriro geroago.",
+      "forbidden": "Landa-arduradunak edo administratzaileak bakarrik erregistra dezake SIEXen."
+    }
   },
   "photo": {
     "label": "Etiketaren Argazkia",

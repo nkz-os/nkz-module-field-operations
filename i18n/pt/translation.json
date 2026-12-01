@@ -157,7 +157,21 @@
   },
 
   "siex": {
-    "register": "Registar no SIEX"
+    "register": "Registar no SIEX",
+    "refused": {
+      "treatment_not_valid": "O tratamento não cumpre as condições legais do produto (autorização, cultura, praga, dose ou intervalo de segurança).",
+      "record_withdrawn": "Este registo SIEX foi anulado; restaure-o a partir do caderno CUE.",
+      "record_in_submission": "O registo já está num envio à administração e não pode ser alterado.",
+      "operation_not_completed": "Só podem ser registadas operações concluídas.",
+      "operation_type_mismatch": "Este tipo de operação não é registado no SIEX.",
+      "one_product_per_operation": "Registe uma operação por produto: as misturas ainda não são suportadas.",
+      "rate_not_a_number": "A dose não é um número válido.",
+      "operation_date_missing": "A operação não tem data.",
+      "parcel_not_found": "Não se encontra a parcela da operação.",
+      "aplicador_not_found": "O aplicador não existe ou não está ativo.",
+      "generic": "Não foi possível registar no SIEX. Tente novamente mais tarde.",
+      "forbidden": "Só um responsável de campo ou um administrador pode registar no SIEX."
+    }
   },
   "photo": {
     "label": "Foto do Rótulo",

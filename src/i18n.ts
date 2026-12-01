@@ -60,6 +60,20 @@ const en = {
     confirm: 'Confirm extrapolation',
   },
   siex: {
+    refused: {
+      treatment_not_valid: 'The treatment does not meet the legal conditions of the product (authorisation, crop, pest, dose or pre-harvest interval).',
+      record_withdrawn: 'This SIEX record was withdrawn; restore it from the CUE notebook.',
+      record_in_submission: 'The record is already in a submission to the administration and cannot be changed.',
+      operation_not_completed: 'Only completed operations can be registered.',
+      operation_type_mismatch: 'This type of operation is not registered in SIEX.',
+      one_product_per_operation: 'Record one operation per product: mixtures are not supported yet.',
+      rate_not_a_number: 'The rate is not a valid number.',
+      operation_date_missing: 'The operation has no date.',
+      parcel_not_found: 'The parcel of the operation cannot be found.',
+      aplicador_not_found: 'The applicator does not exist or is not active.',
+      generic: 'Could not register in SIEX. Try again later.',
+      forbidden: 'Only a field manager or an administrator can register in SIEX.',
+    },
     register: 'Register in SIEX',
   },
   spraying: {
@@ -313,6 +327,20 @@ const es = {
     confirm: 'Confirmar extrapolación',
   },
   siex: {
+    refused: {
+      treatment_not_valid: 'El tratamiento no cumple las condiciones legales del producto (autorización, cultivo, plaga, dosis o plazo de seguridad).',
+      record_withdrawn: 'Este registro SIEX se dio de baja; restáuralo desde el cuaderno CUE.',
+      record_in_submission: 'El registro ya está en un envío a la administración y no se puede cambiar.',
+      operation_not_completed: 'Solo se pueden registrar operaciones completadas.',
+      operation_type_mismatch: 'Este tipo de operación no se registra en SIEX.',
+      one_product_per_operation: 'Registra una operación por producto: las mezclas aún no se admiten.',
+      rate_not_a_number: 'La dosis no es un número válido.',
+      operation_date_missing: 'La operación no tiene fecha.',
+      parcel_not_found: 'No se encuentra la parcela de la operación.',
+      aplicador_not_found: 'El aplicador no existe o no está activo.',
+      generic: 'No se pudo registrar en SIEX. Inténtalo de nuevo más tarde.',
+      forbidden: 'Solo un responsable de campo o un administrador puede registrar en SIEX.',
+    },
     register: 'Registrar en SIEX',
   },
   spraying: {
@@ -509,6 +537,22 @@ const es = {
 };
 
 const ca = {
+  siex: {
+    refused: {
+      treatment_not_valid: 'El tractament no compleix les condicions legals del producte (autorització, cultiu, plaga, dosi o termini de seguretat).',
+      record_withdrawn: 'Aquest registre SIEX es va donar de baixa; restaura\'l des del quadern CUE.',
+      record_in_submission: 'El registre ja és en un enviament a l\'administració i no es pot canviar.',
+      operation_not_completed: 'Només es poden registrar operacions completades.',
+      operation_type_mismatch: 'Aquest tipus d\'operació no es registra al SIEX.',
+      one_product_per_operation: 'Registra una operació per producte: les mescles encara no s\'admeten.',
+      rate_not_a_number: 'La dosi no és un nombre vàlid.',
+      operation_date_missing: 'L\'operació no té data.',
+      parcel_not_found: 'No es troba la parcel·la de l\'operació.',
+      aplicador_not_found: 'L\'aplicador no existeix o no està actiu.',
+      generic: 'No s\'ha pogut registrar al SIEX. Torna-ho a provar més tard.',
+      forbidden: 'Només un responsable de camp o un administrador pot registrar al SIEX.',
+    },
+  },
   retry: 'Torna-ho a provar',
   spraying: {
     pesticideAuthorized: 'Autoritzat per a aquest cultiu',
@@ -621,6 +665,22 @@ const ca = {
 };
 
 const eu = {
+  siex: {
+    refused: {
+      treatment_not_valid: 'Tratamenduak ez ditu produktuaren baldintza legalak betetzen (baimena, laborea, izurria, dosia edo segurtasun-epea).',
+      record_withdrawn: 'SIEX erregistro hau baja eman zen; berreskuratu CUE koadernotik.',
+      record_in_submission: 'Erregistroa administraziorako bidalketa batean dago jada eta ezin da aldatu.',
+      operation_not_completed: 'Amaitutako eragiketak bakarrik erregistra daitezke.',
+      operation_type_mismatch: 'Eragiketa mota hau ez da SIEXen erregistratzen.',
+      one_product_per_operation: 'Erregistratu eragiketa bat produktu bakoitzeko: nahasketak ez dira oraindik onartzen.',
+      rate_not_a_number: 'Dosia ez da zenbaki baliozkoa.',
+      operation_date_missing: 'Eragiketak ez du datarik.',
+      parcel_not_found: 'Ez da eragiketaren lursaila aurkitzen.',
+      aplicador_not_found: 'Aplikatzailea ez dago edo ez dago aktibo.',
+      generic: 'Ezin izan da SIEXen erregistratu. Saiatu berriro geroago.',
+      forbidden: 'Landa-arduradunak edo administratzaileak bakarrik erregistra dezake SIEXen.',
+    },
+  },
   retry: 'Saiatu berriro',
   spraying: {
     pesticideAuthorized: 'Labore honetarako baimendua',
@@ -733,6 +793,22 @@ const eu = {
 };
 
 const fr = {
+  siex: {
+    refused: {
+      treatment_not_valid: 'Le traitement ne respecte pas les conditions légales du produit (autorisation, culture, ravageur, dose ou délai avant récolte).',
+      record_withdrawn: 'Cet enregistrement SIEX a été annulé ; restaurez-le depuis le cahier CUE.',
+      record_in_submission: 'L\'enregistrement fait déjà partie d\'un envoi à l\'administration et ne peut pas être modifié.',
+      operation_not_completed: 'Seules les opérations terminées peuvent être enregistrées.',
+      operation_type_mismatch: 'Ce type d\'opération n\'est pas enregistré dans SIEX.',
+      one_product_per_operation: 'Enregistrez une opération par produit : les mélanges ne sont pas encore pris en charge.',
+      rate_not_a_number: 'La dose n\'est pas un nombre valide.',
+      operation_date_missing: 'L\'opération n\'a pas de date.',
+      parcel_not_found: 'La parcelle de l\'opération est introuvable.',
+      aplicador_not_found: 'L\'applicateur n\'existe pas ou n\'est pas actif.',
+      generic: 'Impossible d\'enregistrer dans SIEX. Réessayez plus tard.',
+      forbidden: 'Seul un responsable de terrain ou un administrateur peut enregistrer dans SIEX.',
+    },
+  },
   retry: 'Réessayer',
   spraying: {
     pesticideAuthorized: 'Autorisé pour cette culture',
@@ -845,6 +921,22 @@ const fr = {
 };
 
 const pt = {
+  siex: {
+    refused: {
+      treatment_not_valid: 'O tratamento não cumpre as condições legais do produto (autorização, cultura, praga, dose ou intervalo de segurança).',
+      record_withdrawn: 'Este registo SIEX foi anulado; restaure-o a partir do caderno CUE.',
+      record_in_submission: 'O registo já está num envio à administração e não pode ser alterado.',
+      operation_not_completed: 'Só podem ser registadas operações concluídas.',
+      operation_type_mismatch: 'Este tipo de operação não é registado no SIEX.',
+      one_product_per_operation: 'Registe uma operação por produto: as misturas ainda não são suportadas.',
+      rate_not_a_number: 'A dose não é um número válido.',
+      operation_date_missing: 'A operação não tem data.',
+      parcel_not_found: 'Não se encontra a parcela da operação.',
+      aplicador_not_found: 'O aplicador não existe ou não está ativo.',
+      generic: 'Não foi possível registar no SIEX. Tente novamente mais tarde.',
+      forbidden: 'Só um responsável de campo ou um administrador pode registar no SIEX.',
+    },
+  },
   retry: 'Tentar de novo',
   spraying: {
     pesticideAuthorized: 'Autorizado para esta cultura',

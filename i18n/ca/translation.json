@@ -157,7 +157,21 @@
   },
 
   "siex": {
-    "register": "Registrar al SIEX"
+    "register": "Registrar al SIEX",
+    "refused": {
+      "treatment_not_valid": "El tractament no compleix les condicions legals del producte (autorització, cultiu, plaga, dosi o termini de seguretat).",
+      "record_withdrawn": "Aquest registre SIEX es va donar de baixa; restaura'l des del quadern CUE.",
+      "record_in_submission": "El registre ja és en un enviament a l'administració i no es pot canviar.",
+      "operation_not_completed": "Només es poden registrar operacions completades.",
+      "operation_type_mismatch": "Aquest tipus d'operació no es registra al SIEX.",
+      "one_product_per_operation": "Registra una operació per producte: les mescles encara no s'admeten.",
+      "rate_not_a_number": "La dosi no és un nombre vàlid.",
+      "operation_date_missing": "L'operació no té data.",
+      "parcel_not_found": "No es troba la parcel·la de l'operació.",
+      "aplicador_not_found": "L'aplicador no existeix o no està actiu.",
+      "generic": "No s'ha pogut registrar al SIEX. Torna-ho a provar més tard.",
+      "forbidden": "Només un responsable de camp o un administrador pot registrar al SIEX."
+    }
   },
   "photo": {
     "label": "Foto de l'Etiqueta",

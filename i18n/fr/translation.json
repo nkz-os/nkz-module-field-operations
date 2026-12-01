@@ -157,7 +157,21 @@
   },
 
   "siex": {
-    "register": "Enregistrer dans SIEX"
+    "register": "Enregistrer dans SIEX",
+    "refused": {
+      "treatment_not_valid": "Le traitement ne respecte pas les conditions légales du produit (autorisation, culture, ravageur, dose ou délai avant récolte).",
+      "record_withdrawn": "Cet enregistrement SIEX a été annulé ; restaurez-le depuis le cahier CUE.",
+      "record_in_submission": "L'enregistrement fait déjà partie d'un envoi à l'administration et ne peut pas être modifié.",
+      "operation_not_completed": "Seules les opérations terminées peuvent être enregistrées.",
+      "operation_type_mismatch": "Ce type d'opération n'est pas enregistré dans SIEX.",
+      "one_product_per_operation": "Enregistrez une opération par produit : les mélanges ne sont pas encore pris en charge.",
+      "rate_not_a_number": "La dose n'est pas un nombre valide.",
+      "operation_date_missing": "L'opération n'a pas de date.",
+      "parcel_not_found": "La parcelle de l'opération est introuvable.",
+      "aplicador_not_found": "L'applicateur n'existe pas ou n'est pas actif.",
+      "generic": "Impossible d'enregistrer dans SIEX. Réessayez plus tard.",
+      "forbidden": "Seul un responsable de terrain ou un administrateur peut enregistrer dans SIEX."
+    }
   },
   "photo": {
     "label": "Photo de l'étiquette",

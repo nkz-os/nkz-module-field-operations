@@ -11,6 +11,7 @@ import {
 } from '../lib/fertilizerComposition';
 import { buildCompleteBody, dateErrorKey, localDay } from '../lib/completeBody';
 import { canCorrectSensorOperation, SENSOR_OPERATION_MANAGER_ROLES } from '../lib/sensorOperation';
+import { siexRefusalKey } from '../lib/siexRefusal';
 import {
   duplicateChoices, needsDuplicateReview, parseSensorConflict, withSensorOverlap,
   type SensorConflict, type SensorOverlap,
@@ -524,10 +525,15 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
         `${API_BASE}/operations/${encodeURIComponent(operation.id)}/registrar-siex`,
         { method: 'POST', credentials: 'include' }
       );
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!resp.ok) {
+        // CUE's refusal comes back in `detail`; anything else is the generic message.
+        const body = await resp.json().catch(() => null);
+        setActionError(t(siexRefusalKey(body, resp.status)));
+        return;
+      }
       onSaved();
-    } catch (e) {
-      setActionError(String(e));
+    } catch {
+      setActionError(t('siex.refused.generic'));
     } finally {
       setSiexSaving(false);
     }
