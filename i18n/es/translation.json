@@ -166,7 +166,21 @@
   },
 
   "siex": {
-    "register": "Registrar en SIEX"
+    "register": "Registrar en SIEX",
+    "refused": {
+      "treatment_not_valid": "El tratamiento no cumple las condiciones legales del producto (autorización, cultivo, plaga, dosis o plazo de seguridad).",
+      "record_withdrawn": "Este registro SIEX se dio de baja; restáuralo desde el cuaderno CUE.",
+      "record_in_submission": "El registro ya está en un envío a la administración y no se puede cambiar.",
+      "operation_not_completed": "Solo se pueden registrar operaciones completadas.",
+      "operation_type_mismatch": "Este tipo de operación no se registra en SIEX.",
+      "one_product_per_operation": "Registra una operación por producto: las mezclas aún no se admiten.",
+      "rate_not_a_number": "La dosis no es un número válido.",
+      "operation_date_missing": "La operación no tiene fecha.",
+      "parcel_not_found": "No se encuentra la parcela de la operación.",
+      "aplicador_not_found": "El aplicador no existe o no está activo.",
+      "generic": "No se pudo registrar en SIEX. Inténtalo de nuevo más tarde.",
+      "forbidden": "Solo un responsable de campo o un administrador puede registrar en SIEX."
+    }
   },
 
   "photo": {
