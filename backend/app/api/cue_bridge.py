@@ -85,17 +85,50 @@ async def register_in_siex(operation_id: str, request: Request):
 
     async with httpx.AsyncClient(timeout=10) as client:
         resp = await client.post(endpoint, json=payload, headers=_cue_headers(tenant_id))
-        if resp.status_code not in (200, 201):
-            raise HTTPException(502, f"CUE registration failed: {resp.text}")
-        siex_response = resp.json()
-        siex_id = siex_response.get("id", "")
+    if resp.status_code in _CUE_REFUSALS:
+        # CUE refused the record (invalid treatment, withdrawn record, operation not
+        # completed, one product per operation...): pass its answer through.
+        raise HTTPException(resp.status_code, _cue_error(resp))
+    if resp.status_code not in (200, 201):
+        raise HTTPException(502, f"CUE registration failed: {resp.text}")
+    siex_id = resp.json().get("id", "")
 
-        if siex_id:
-            update_entity_attrs(tenant_id, operation_id, {
-                "siexRecordRef": {"type": "Relationship", "object": siex_id}
-            })
+    link = _record_link(siex_id)
+    if link:
+        update_entity_attrs(tenant_id, operation_id, {
+            link: {"type": "Relationship", "object": siex_id}
+        })
 
     return {"siex_id": siex_id, "operation_id": operation_id}
+
+
+# Answers of CUE that are a decision about the record, not a failure of the service.
+_CUE_REFUSALS = (400, 404, 409, 410, 422)
+
+# Records that CUE writes as official Smart Data Models; the operation links to them
+# through the official AgriParcelOperation.workRecord.
+_OFFICIAL_RECORD_PREFIXES = ("urn:ngsi-ld:AgriPhytosanitary:", "urn:ngsi-ld:AgriFertilize:")
+
+
+def _record_link(siex_id: str) -> str:
+    """Attribute that links the operation to its SIEX record.
+
+    TRANSITION: a CUE that still writes AgriPest answers with an AgriPest URN; the
+    link then stays `siexRecordRef` so `workRecord` never points to a pest. Remove this
+    branch once CUE writes only the official record types (see PENDING).
+    """
+    if not siex_id:
+        return ""
+    if siex_id.startswith(_OFFICIAL_RECORD_PREFIXES):
+        return "workRecord"
+    return "siexRecordRef"
+
+
+def _cue_error(resp) -> object:
+    try:
+        return resp.json()
+    except ValueError:
+        return resp.text
 
 
 def _build_siex_payload(entity: dict) -> dict:
@@ -110,6 +143,7 @@ def _build_siex_payload(entity: dict) -> dict:
         return str(attr or "")
 
     op_type = entity.get("operationType", {}).get("value", "")
+    operation_urn = entity.get("id", "")
     started = entity.get("startedAt", {}).get("value", {})
     raw_date = started.get("@value", "") if isinstance(started, dict) else str(started or "")
     fecha = raw_date[:10] if raw_date else ""
@@ -117,6 +151,9 @@ def _build_siex_payload(entity: dict) -> dict:
 
     if op_type == "spraying":
         return {
+            # CUE derives the record from the operation itself; the remaining fields
+            # serve a CUE that still builds the record from this body.
+            "operation_id": operation_urn,
             "parcela_id": parcela_id,
             "nombre": val("productName", ""),
             "producto_ropo": val("productRegistryRef", ""),
@@ -126,6 +163,9 @@ def _build_siex_payload(entity: dict) -> dict:
             "equipo": val("equipmentRef", ""),
             "aplicador": val("operator", ""),
             "fecha": fecha,
+            # TRANSITION: a CUE that builds the record from this body validates it
+            # without the crop and would refuse every treatment; the current CUE
+            # ignores this flag and always validates. Remove with the AgriPest branch.
             "validar": False,
             "metodo_aplicacion": val("applicationMethod", "foliar"),
             "velocidad_viento": val("windSpeedAtApplication"),
@@ -133,6 +173,7 @@ def _build_siex_payload(entity: dict) -> dict:
         }
     elif op_type == "fertilization":
         return {
+            "operation_id": operation_urn,
             "parcela_id": parcela_id,
             "nombre": val("fertilizerType", ""),
             "tipo": val("fertilizerType", ""),

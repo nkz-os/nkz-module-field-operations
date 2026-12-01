@@ -1,5 +1,7 @@
 """cue_bridge must call CUE under the /api/modules/cue prefix with internal-service auth."""
 from unittest.mock import patch
+
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -103,6 +105,8 @@ def test_siex_register_uses_prefixed_path_and_internal_auth():
     assert body["parcela_id"] == "urn:ngsi-ld:AgriParcel:acmefarm:p1"
     assert body["producto_ropo"] == "ES-12345"
     assert body["validar"] is False
+    # CUE derives the record from the operation.
+    assert body["operation_id"] == "urn:ngsi-ld:AgriParcelOperation:acmefarm:op1"
 
 
 def test_siex_register_fertilization_maps_cue_fields():
@@ -133,3 +137,74 @@ def test_siex_register_fertilization_maps_cue_fields():
     assert body["fecha"] == "2026-06-30"
     assert body["contenido_n_pct"] == 46
     assert body["parcela_id"] == "urn:ngsi-ld:AgriParcel:acmefarm:p1"
+    assert body["operation_id"] == "urn:ngsi-ld:AgriParcelOperation:acmefarm:op2"
+
+
+_SPRAYING = {
+    "id": "urn:ngsi-ld:AgriParcelOperation:acmefarm:op1",
+    "hasAgriParcel": {"type": "Relationship", "object": "urn:ngsi-ld:AgriParcel:acmefarm:p1"},
+    "operationType": {"value": "spraying"},
+    "productName": {"value": "Fungicida X"},
+    "startedAt": {"value": {"@value": "2026-06-30T08:00:00Z"}},
+}
+
+
+def _register_with_cue_answer(status, payload):
+    class _Answer(_Resp):
+        status_code = status
+        text = str(payload)
+
+    class _Client(_FakeAsyncClient):
+        async def post(self, url, json=None, headers=None):
+            _FakeAsyncClient.calls.append(("POST", url, json, headers))
+            return _Answer(payload)
+
+    _reset()
+    with patch.object(cb.httpx, "AsyncClient", _Client), \
+         patch("app.orion_ops.get_entity", return_value=_SPRAYING), \
+         patch("app.orion_ops.update_entity_attrs", return_value=None) as upd:
+        r = _client().post(
+            "/api/field-operations/cue/operations/op1/registrar-siex",
+            headers={"X-User-ID": "u1", "X-Tenant-ID": "acmefarm", "X-User-Roles": "field_manager"},
+        )
+    return r, upd
+
+
+def test_official_record_is_linked_with_work_record():
+    record = "urn:ngsi-ld:AgriPhytosanitary:acmefarm:op1"
+    r, upd = _register_with_cue_answer(201, {"id": record})
+    assert r.status_code == 200
+    attrs = upd.call_args[0][2]
+    assert attrs == {"workRecord": {"type": "Relationship", "object": record}}
+
+
+def test_existing_record_answer_200_is_linked_too():
+    record = "urn:ngsi-ld:AgriFertilize:acmefarm:op1"
+    r, upd = _register_with_cue_answer(200, {"id": record, "created": False})
+    assert r.status_code == 200
+    assert "workRecord" in upd.call_args[0][2]
+
+
+def test_legacy_pest_record_keeps_the_old_link():
+    # A CUE that still writes AgriPest: workRecord must never point to a pest.
+    record = "urn:ngsi-ld:AgriPest:acmefarm:abc"
+    r, upd = _register_with_cue_answer(201, {"id": record})
+    assert r.status_code == 200
+    assert upd.call_args[0][2] == {"siexRecordRef": {"type": "Relationship", "object": record}}
+
+
+@pytest.mark.parametrize("status,error", [
+    (422, "treatment_not_valid"), (410, "record_withdrawn"),
+    (409, "operation_not_completed"), (400, "operation_id_required"),
+])
+def test_cue_refusal_is_passed_through_and_nothing_linked(status, error):
+    r, upd = _register_with_cue_answer(status, {"error": error})
+    assert r.status_code == status
+    assert r.json()["detail"] == {"error": error}
+    upd.assert_not_called()
+
+
+def test_cue_failure_is_502_and_nothing_linked():
+    r, upd = _register_with_cue_answer(503, {"error": "ledger_unavailable"})
+    assert r.status_code == 502
+    upd.assert_not_called()
