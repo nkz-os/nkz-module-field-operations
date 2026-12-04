@@ -1,4 +1,5 @@
 import React from 'react';
+import { cardInstant } from '../lib/plannedOperation';
 import { useTranslation } from '@nekazari/sdk';
 
 export interface Operation {
@@ -70,8 +71,7 @@ const OperationCard: React.FC<OperationCardProps> = ({ operation, onClick }) => 
   const opType    = operation.operationType?.value ?? '';
   const workOrder = operation.workOrder?.value ?? '—';
   const operator  = operation.operator?.value ?? '—';
-  const dateVal   = operation.startedAt?.value ?? operation.endedAt?.value;
-  const date      = formatDate(dateVal as { '@value': string } | string | undefined);
+  const date      = formatDate(cardInstant(operation as unknown as Record<string, unknown>) ?? undefined);
   const icon      = OP_ICON[opType] ?? '📋';
 
   return (

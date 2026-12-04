@@ -21,6 +21,7 @@ import {
 } from '../lib/sprayingForm';
 import { useStandingCrops, type StandingCropsState } from '../hooks/useStandingCrops';
 import { sprayingSummary } from '../lib/sprayingSummary';
+import { asStarted, plannedWindow, startOperation } from '../lib/plannedOperation';
 import {
   duplicateChoices, needsDuplicateReview, parseSensorConflict, withSensorOverlap,
   type SensorConflict, type SensorOverlap,
@@ -465,8 +466,12 @@ function ExtrapolatePreview({
 }
 
 // ─── Main OperationDetail modal ───────────────────────────────────────────────
-const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, onSaved }) => {
+const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, onClose, onSaved }) => {
   const { t } = useTranslation('field-operations');
+  // Started here: the same detail goes on as work in progress, with the start the API wrote.
+  const [startedHere, setStartedHere]           = useState<string | null>(null);
+  const operation = startedHere ? asStarted(given, startedHere) : given;
+  const [starting, setStarting]                 = useState(false);
 
   const [form, setForm]                         = useState<Record<string, unknown>>({});
   const [parcelAreaHa, setParcelAreaHa]         = useState<number>(0);
@@ -507,6 +512,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
   const standing = useStandingCrops(sprayEditable ? operation.hasAgriParcel?.object : undefined, completedOn);
   const sprayMissing = sprayEditable ? sprayingMissing(form, standing.data) : [];
   const sprayShown = opType === 'spraying' && status === 'completed';
+  const planned = plannedWindow(operation as unknown as Record<string, unknown>);
   // The crop's name and the parcel zone (for the start time) of a stored spraying, read like the form reads them.
   const shownCrops = useStandingCrops(sprayShown ? operation.hasAgriParcel?.object : undefined, sprayShown ? storedDay(operation) : '');
   // The moment "start" was pressed is offered as the start time; the user confirms or clears it.
@@ -528,6 +534,19 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
   }, [sprayEditable, standing.data, completedOn]);  // eslint-disable-line react-hooks/exhaustive-deps
   const grade      = opType === 'fertilization' ? formatGrade(operation) : null;
   const nForm      = opType === 'fertilization' ? nitrogenFormOf(operation) : null;
+
+  async function handleStart() {
+    setStarting(true);
+    setActionError(null);
+    const result = await startOperation(API_BASE, operation.id);
+    setStarting(false);
+    if (!result.ok) {
+      setActionError(t(result.errorKey));
+      return;
+    }
+    setStartedHere(result.startedAt);
+    onSaved();  // the list shows it in progress; this detail stays open to complete it
+  }
 
   async function handleComplete(overlap?: SensorOverlap) {
     let payload: Record<string, unknown> = form;
@@ -825,7 +844,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
               ) : (
                 <>
                   <p className="text-sm text-nkz-text-muted italic">
-                    {t('form.readOnly')}
+                    {t(status === 'planned' ? 'planned.hint' : 'form.readOnly')}
                   </p>
                   {sprayShown && <SprayingSummaryView operation={operation} standing={shownCrops} t={t} />}
                   {(grade || nForm) && (
@@ -988,6 +1007,31 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
             </div>
           )}
         </div>
+
+        {/* Footer of a planned operation: when it is planned, and the start */}
+        {status === 'planned' && (
+          <div className="flex items-center justify-end gap-2 p-4 border-t border-nkz-border">
+            <p id="operation-planned-window" className="flex-1 text-xs text-nkz-text-muted">
+              {planned.start
+                ? t(planned.end ? 'planned.window' : 'planned.from', { start: planned.start, end: planned.end })
+                : t('planned.noDate')}
+            </p>
+            <button
+              onClick={onClose}
+              className="text-sm px-4 py-2 rounded-lg border border-nkz-border text-nkz-text-muted hover:bg-nkz-bg-secondary transition-colors"
+            >
+              {t('close')}
+            </button>
+            <button
+              id="operation-start-btn"
+              onClick={() => void handleStart()}
+              disabled={starting}
+              className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
+            >
+              {starting ? t('planned.starting') : t('planned.start')}
+            </button>
+          </div>
+        )}
 
         {/* Footer */}
         {canEdit && (

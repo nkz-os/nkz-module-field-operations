@@ -63,3 +63,37 @@ describe('storedDay', () => {
       endedAt: { value: '2026-06-01T10:00:00Z' } })).toBe('2026-06-01');
   });
 });
+
+describe('OperationDetail planned operation', () => {
+  const planned = (type = 'spraying'): Operation => ({
+    ...op(type), status: { value: 'planned' },
+    plannedStartAt: { value: '2026-12-05T07:00:00Z' }, plannedEndAt: { value: '2026-12-05T11:30:00Z' },
+  } as unknown as Operation);
+  const page = (o: Operation) => renderToStaticMarkup(<OperationDetail operation={o} onClose={() => {}} onSaved={() => {}} />);
+
+  it('offers Start with the planned window, says what to do, and no completion form', () => {
+    const h = page(planned());
+    expect(h).toContain('id="operation-start-btn"');
+    expect(h).toContain('planned.start');
+    expect(h).toContain('id="operation-planned-window"');
+    expect(h).toContain('planned.window');
+    expect(h).toContain('planned.hint');
+    expect(h).not.toContain('form.readOnly');
+    expect(h).not.toContain('id="operation-complete-btn"');
+    expect(h).not.toContain('sprayLegal.treatedAreaHa');
+  });
+  it('no planned date says so', () => {
+    expect(page({ ...op('tillage'), status: { value: 'planned' } } as Operation)).toContain('planned.noDate');
+  });
+  it('once started it is the completion form of work in progress', async () => {
+    const { asStarted } = await import('../lib/plannedOperation');
+    const h = page(asStarted(planned() as unknown as Record<string, unknown>, '2026-12-04T19:05:00Z') as unknown as Operation);
+    expect(h).toContain('id="operation-complete-btn"');
+    expect(h).toContain('sprayLegal.treatedAreaHa');
+    expect(h).not.toContain('id="operation-start-btn"');
+  });
+  it('no Start on work in progress or completed work', () => {
+    expect(html('spraying')).not.toContain('id="operation-start-btn"');
+    expect(page({ ...op('spraying'), status: { value: 'completed' } } as Operation)).not.toContain('id="operation-start-btn"');
+  });
+});

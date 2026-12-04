@@ -134,6 +134,18 @@ const en = {
       crop_data_unavailable: 'The crops of the parcel could not be read. Try again.',
     },
   },
+  planned: {
+    start: 'Start',
+    starting: 'Starting…',
+    hint: 'Planned work: press Start when the work begins, then complete it here.',
+    window: 'Planned: {{start}} – {{end}}',
+    from: 'Planned from {{start}}',
+    noDate: 'No planned date',
+    error: {
+      forbidden: 'Your role cannot start this operation, or it is no longer planned.',
+      generic: 'It could not be started. Try again.',
+    },
+  },
   spraySummary: {
     product: 'Product',
     registry: 'Registry number',
@@ -476,6 +488,18 @@ const es = {
       crop_not_standing: 'Ese cultivo no está en pie en la parcela ese día.',
       invalid_phenological_stage: 'El estado BBCH debe ser un número de 0 a 99.',
       crop_data_unavailable: 'No se pudieron leer los cultivos de la parcela. Vuelve a intentarlo.',
+    },
+  },
+  planned: {
+    start: 'Empezar',
+    starting: 'Empezando…',
+    hint: 'Trabajo planificado: pulsa Empezar cuando empiece el trabajo y después complétalo aquí.',
+    window: 'Planificada: {{start}} – {{end}}',
+    from: 'Planificada desde {{start}}',
+    noDate: 'Sin fecha planificada',
+    error: {
+      forbidden: 'Tu rol no puede empezar esta operación, o ya no está planificada.',
+      generic: 'No se ha podido empezar. Inténtalo de nuevo.',
     },
   },
   spraySummary: {

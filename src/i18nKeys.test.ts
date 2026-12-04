@@ -66,3 +66,14 @@ describe('spraying summary strings', () => {
     });
   }
 });
+
+describe('planned operation strings', () => {
+  const en = keys((resources.en as Record<string, unknown>).planned).sort();
+  it('en has the planned operation keys', () => expect(en.length).toBe(8));
+  for (const lang of ['es']) {
+    it(`${lang} has every planned operation key of en`, () => {
+      const res = (resources as Record<string, unknown>)[lang] as Record<string, unknown>;
+      expect(keys(res.planned).sort()).toEqual(en);
+    });
+  }
+});
