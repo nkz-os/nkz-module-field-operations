@@ -9,11 +9,12 @@ vi.mock('@nekazari/sdk', () => ({
 
 import { SprayLegalFields } from './OperationDetail';
 import type { StandingCropsState } from '../hooks/useStandingCrops';
+import type { StandingCrop } from '../lib/sprayingForm';
 
-const A = { crop_id: 'urn:a', species: 'TRZAX', role: 'main_crop', name: 'Trigo' };
-const B = { crop_id: 'urn:b', species: 'VICSA', role: 'cover_crop', name: null };
+const A: StandingCrop = { crop_id: 'urn:a', species: 'TRZAX', role: 'main_crop', name: 'Trigo' };
+const B: StandingCrop = { crop_id: 'urn:b', species: 'VICSA', role: 'cover_crop', name: null };
 const t = (k: string) => k;
-const ready = (crops = [A], timeZone: string | null = 'Europe/Madrid'): StandingCropsState =>
+const ready = (crops: StandingCrop[] = [A], timeZone: string | null = 'Europe/Madrid'): StandingCropsState =>
   ({ data: { date: '2026-11-10', timeZone, crops }, loading: false, error: false });
 const view = (standing: StandingCropsState, form: Record<string, unknown> = {}, missing: string[] = []) =>
   renderToStaticMarkup(<SprayLegalFields operationType="spraying" form={form} onChange={() => {}} t={t}
