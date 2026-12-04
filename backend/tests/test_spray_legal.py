@@ -9,7 +9,10 @@ from fastapi.testclient import TestClient
 from app.api import record as route
 from app.main import app
 from app.services import spray_time
-from app.services.spray_time import SprayTimeError, parcel_zone, parse_start_time, start_instants
+from app.services.spray_time import (
+    SprayTimeError, local_name, operation_day, parcel_zone, parse_start_time, start_instants, strip_terms,
+)
+from zoneinfo import ZoneInfo
 
 from .test_record_api import ACTIVE, FakeOrion, H, P, URL, _CropFail, _fact, env  # noqa: F401 — fixture
 
@@ -290,12 +293,13 @@ def test_complete_with_start_time_writes_the_local_start_and_the_mark(ops):
     assert kw["raw_attrs"] == {"hasAgriCrop": {"type": "Relationship", "object": ACTIVE["id"]}}
 
 
-def test_complete_with_start_time_and_no_date_uses_today_at_the_parcel(ops):
-    today = datetime.now(MADRID).date()
-    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={"startTime": "00:00"})
+def test_complete_with_start_time_and_no_date_uses_today_at_the_parcel(ops, monkeypatch):
+    seen = []
+    monkeypatch.setattr("app.api.operations._today", lambda parcel: seen.append(parcel) or date(2026, 11, 10))
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={"startTime": "08:30"})
     assert r.status_code == 200, r.text
-    expected = datetime.combine(today, time(0), tzinfo=MADRID).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    assert _done(ops)["started_at"] == expected and _done(ops)["ended_at"] == f"{today.isoformat()}T12:00:00Z"
+    assert _done(ops)["started_at"] == "2026-11-10T07:30:00Z" and _done(ops)["ended_at"] == "2026-11-10T12:00:00Z"
+    assert seen and seen[0] is ops["parcel"]  # the parcel's day, not UTC's
 
 
 def test_complete_without_start_time_drops_a_client_mark(ops):
@@ -356,3 +360,142 @@ def test_complete_with_several_crops_and_no_choice_links_none(ops):
 
 def test_spray_time_module_names_the_existing_term():
     assert spray_time.TIME_SOURCE_ATTR == "timeSource" and spray_time.USER_TIME == "user"
+
+
+# ── review findings: day west of UTC, clock changes, client-sent server terms ──
+
+AZORES = ZoneInfo("Atlantic/Azores")
+NS = "https://nkz-os.org/ns/"
+
+
+def _user_op(started, ended):
+    return {"timeSource": {"value": "user"},
+            "startedAt": {"value": {"@type": "DateTime", "@value": started}},
+            "endedAt": {"value": {"@type": "DateTime", "@value": ended}}}
+
+
+def test_west_of_utc_a_late_start_keeps_its_local_day():
+    started, ended = start_instants(date(2026, 11, 10), time(23, 30), AZORES)
+    assert (started, ended) == ("2026-11-11T00:30:00Z", "2026-11-11T00:30:00Z")
+    assert operation_day(_user_op(started, ended), AZORES) == "2026-11-10"
+
+
+def test_day_without_user_time_or_zone_is_the_ended_at_date():
+    op = _user_op("2026-11-11T00:30:00Z", "2026-11-11T00:30:00Z")
+    assert operation_day(op, None) == "2026-11-11"  # no zone: falls back (cue logs it, contract 2.1)
+    op.pop("timeSource")
+    assert operation_day(op, AZORES) == "2026-11-11"
+    assert operation_day({"endedAt": {"value": {"@value": "2026-11-10T12:00:00Z"}},
+                          "startedAt": {"value": "2026-11-09T07:00:00Z"}}, MADRID) == "2026-11-10"
+    assert operation_day({}, MADRID) is None
+
+
+def test_user_time_is_read_under_any_spelling():
+    op = {NS + "timeSource": {"value": "user"}, "startedAt": {"value": "2026-11-11T00:30:00Z"},
+          "endedAt": {"value": "2026-11-11T00:30:00Z"}}
+    assert operation_day(op, AZORES) == "2026-11-10"
+
+
+def test_a_local_time_skipped_by_the_clock_change_is_refused():
+    with pytest.raises(SprayTimeError) as exc:
+        start_instants(date(2026, 3, 29), time(2, 30), MADRID)
+    assert exc.value.code == "invalid_start_time"
+
+
+def test_a_repeated_local_time_is_its_first_occurrence():
+    assert start_instants(date(2026, 10, 25), time(2, 30), MADRID)[0] == "2026-10-25T00:30:00Z"
+
+
+def test_local_name_and_strip_terms_cover_every_spelling():
+    assert {local_name(k) for k in ("timeSource", "nkz:timeSource", NS + "timeSource")} == {"timeSource"}
+    body = {"timeSource": 1, "nkz:timeSource": 2, NS + "timeSource": 3, "productName": "X"}
+    assert sorted(strip_terms(body, ("timeSource",))) == sorted(["timeSource", "nkz:timeSource", NS + "timeSource"])
+    assert body == {"productName": "X"}
+
+
+def test_stored_view_reads_a_user_start_in_the_parcel_zone():
+    op = {"id": "x", "operationType": {"value": "spraying"},
+          **_user_op("2026-11-11T00:30:00Z", "2026-11-11T00:30:00Z")}
+    assert route._stored_view(op, AZORES)["date"] == "2026-11-10"
+    assert route._stored_view(op)["date"] == "2026-11-11"
+
+
+def test_duplicate_of_a_user_start_west_of_utc_answers_the_local_day(env):
+    env["orion"] = _zoned(zone="Atlantic/Azores")
+    stored_id = "urn:ngsi-ld:AgriParcelOperation:tenant-a:" + "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"
+    env["orion"].stored[stored_id] = {"id": stored_id, "operationType": {"value": "spraying"},
+                                      "hasAgriParcel": {"object": P},
+                                      **_user_op("2026-11-11T00:30:00Z", "2026-11-11T00:30:00Z")}
+    r = TestClient(app).post(URL, headers=H, json=_spray(client_id="1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"))
+    assert r.status_code == 200 and r.json()["date"] == "2026-11-10" and env["created"] == []
+
+
+def test_bridge_sends_the_local_day_of_a_user_start():
+    from app.api.cue_bridge import _build_siex_payload, _parcel_zone_for
+    op = {"id": OP_ID, "operationType": {"value": "spraying"}, "hasAgriParcel": {"object": P},
+          **_user_op("2026-11-11T00:30:00Z", "2026-11-11T00:30:00Z")}
+    zone = _parcel_zone_for("t1", op, lambda tenant, eid: {"timeZone": {"value": "Atlantic/Azores"}})
+    assert _build_siex_payload(op, zone)["fecha"] == "2026-11-10"
+    assert _parcel_zone_for("t1", op, lambda tenant, eid: {}) is None  # no zone: endedAt day, logged
+
+    def down(tenant, eid):
+        raise RuntimeError("orion 503")
+    assert _parcel_zone_for("t1", op, down) is None
+
+
+@pytest.fixture
+def wire(ops, monkeypatch):
+    """Like ``ops`` but through the real complete_operation: captures the merge-patch sent to the broker."""
+    sent = []
+    monkeypatch.setattr("app.orion_ops.update_entity_attrs", lambda tenant, eid, attrs: sent.append(attrs) or attrs)
+    from app import orion_ops
+    monkeypatch.setattr("app.api.operations.complete_operation", orion_ops.complete_operation)
+    ops["sent"] = sent
+    return ops
+
+
+@pytest.mark.parametrize("key", ["timeSource", "nkz:timeSource", NS + "timeSource"])
+def test_no_spelling_of_time_source_from_the_client_reaches_the_broker(wire, key):
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={"completedOn": "2026-11-10", key: "user"})
+    assert r.status_code == 200, r.text
+    assert not any(local_name(k) == "timeSource" for k in wire["sent"][-1])
+
+
+def test_client_instants_never_override_the_server_start(wire):
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={
+        "completedOn": "2026-11-10", "startTime": "08:30",
+        "startedAt": "2026-11-10T03:00:00Z", NS + "endedAt": "2026-11-10T04:00:00Z"})
+    assert r.status_code == 200, r.text
+    patch_ = wire["sent"][-1]
+    assert patch_["startedAt"]["value"]["@value"] == "2026-11-10T07:30:00Z"
+    assert patch_["endedAt"]["value"]["@value"] == "2026-11-10T12:00:00Z"
+    assert patch_["timeSource"]["value"] == "user" and NS + "endedAt" not in patch_
+
+
+def test_client_crop_link_and_unchecked_stage_spellings_are_dropped(wire):
+    wire["crops"] = [ACTIVE, OTHER]  # several stand, no choice: the server writes no link
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={
+        "completedOn": "2026-11-10", "hasAgriCrop": OTHER["id"], "nkz:phenologicalStage": "999"})
+    assert r.status_code == 200, r.text
+    names = {local_name(k) for k in wire["sent"][-1]}
+    assert "hasAgriCrop" not in names and "phenologicalStage" not in names
+
+
+def test_non_spraying_completion_drops_time_source(wire):
+    wire["entity"] = {**_op(), "operationType": {"type": "Property", "value": "tillage"}}
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={"completedOn": "2026-11-10", "tillageType": "ploughing", "nkz:timeSource": "user"})
+    assert r.status_code == 200, r.text
+    assert not any(local_name(k) == "timeSource" for k in wire["sent"][-1])
+
+
+@pytest.mark.parametrize("path", ["/api/field-operations/operations", "/api/field-operations/work-orders"])
+def test_creating_an_operation_drops_time_source(path):
+    body = {"parcel_id": P, "operation_type": "spraying", "work_order": "WO-1", "operator": "op",
+            "productName": "X", "timeSource": "user", NS + "timeSource": "user"}
+    with patch("app.api.operations.enforce_spraying_validation"), \
+            patch("app.api.operations.create_operation", return_value={"id": OP_ID}) as create, \
+            patch("app.api.operations.create_external_work_order", return_value={"id": OP_ID}) as external:
+        r = TestClient(app).post(path, headers=OPS_H, json=body)
+    assert r.status_code == 200, r.text
+    kw = (create.call_args or external.call_args).kwargs
+    assert not any(local_name(k) == "timeSource" for k in kw) and kw["productName"] == "X"

@@ -64,9 +64,54 @@ def start_instants(day: date, start: time, zone: ZoneInfo, now: datetime | None 
     """(startedAt, endedAt) for a spraying started at ``start`` local time on ``day``.
 
     endedAt is the later of startedAt and the noon stamp of the day, so the start never
-    comes after the end; readers that need the legal day use startedAt in the parcel zone."""
+    comes after the end. West of UTC a late start falls on the next UTC date, so endedAt
+    does not always carry the day: read it with ``operation_day``.
+    A local time skipped by a clock change is refused; a repeated one is its first occurrence."""
     started = datetime.combine(day, start, tzinfo=zone)
+    if started.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != datetime.combine(day, start):
+        raise SprayTimeError("invalid_start_time", "that local time does not exist on that day (clock change)")
     if started > (now or datetime.now(timezone.utc)):
         raise SprayTimeError("future_date", "the start time cannot be in the future", status=409)
     noon = datetime.combine(day, time(12), tzinfo=timezone.utc)
     return _iso(started), _iso(max(started, noon))
+
+
+def local_name(key: str) -> str:
+    """The term of an attribute name in any spelling: bare, ``prefix:term`` or a full IRI."""
+    return key.rsplit("/", 1)[-1].rsplit("#", 1)[-1].rsplit(":", 1)[-1]
+
+
+def strip_terms(body: dict, names) -> list[str]:
+    """Remove from ``body`` every key whose term is in ``names``, whatever its spelling; the keys removed."""
+    removed = [k for k in body if isinstance(k, str) and local_name(k) in names]
+    for key in removed:
+        del body[key]
+    return removed
+
+
+def _attr_text(entity: dict, term: str):
+    for key, attr in entity.items():
+        if isinstance(key, str) and local_name(key) == term:
+            value = _value(attr)
+            return value.get("@value") if isinstance(value, dict) else value
+    return None
+
+
+def is_user_time(entity: dict) -> bool:
+    """True when the start time of the operation was given or confirmed by the user."""
+    return _attr_text(entity, TIME_SOURCE_ATTR) == USER_TIME
+
+
+def operation_day(entity: dict, zone: ZoneInfo | None) -> str | None:
+    """The day of the operation as YYYY-MM-DD.
+
+    With a user start time and the parcel zone: the local date of startedAt. Otherwise the
+    date part of endedAt (the user's date, as a noon stamp), then of startedAt."""
+    if zone is not None and is_user_time(entity):
+        started = _attr_text(entity, "startedAt")
+        try:
+            return datetime.fromisoformat(str(started).replace("Z", "+00:00")).astimezone(zone).date().isoformat()
+        except (TypeError, ValueError):
+            pass
+    stamp = _attr_text(entity, "endedAt") or _attr_text(entity, "startedAt")
+    return str(stamp)[:10] if stamp else None

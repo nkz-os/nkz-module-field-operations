@@ -33,7 +33,8 @@ from ..services.crop_cycles_writer import reconcile_parcel
 from ..services.record import RECORDABLE, CropNotStanding, current_cycle, match_record, standing_cycles, treated_crop
 from ..services.record_types import NEW_TYPES, RecordError, STAGE_ATTR, build_attrs, read_phenological_stage
 from ..services.spray_time import (
-    TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, parcel_zone, parcel_zone_name, parse_start_time, start_instants,
+    TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, is_user_time, operation_day, parcel_zone, parcel_zone_name,
+    parse_start_time, start_instants,
 )
 from ..state_machine import validate_sowing_method
 
@@ -90,21 +91,19 @@ def _first(entity: dict, *names):
     return None
 
 
-def _stored_view(entity: dict) -> dict:
-    """The 200 answer for a record that already exists, from what the entity keeps."""
+def _stored_view(entity: dict, zone=None) -> dict:
+    """The 200 answer for a record that already exists, from what the entity keeps.
+
+    ``zone`` is the parcel time zone, needed only for an operation with a user start time."""
     op_type = _value(entity.get("operationType"))
     if op_type == "tillage" and _value(entity.get("tillageType")) == UPROOTING:
         op_type = "uprooting"
     # The broker may compact these back under the legacy alias (same IRI in the context).
     parcel = _first(entity, "hasAgriParcel", "refAgriParcel")
     crop = _first(entity, "hasAgriCrop", "refAgriCrop")
-    # The day the user gave lives in endedAt (noon stamp); startedAt may hold a real UTC instant.
-    started = _value(entity.get("endedAt")) or _value(entity.get("startedAt"))
-    if isinstance(started, dict):
-        started = started.get("@value")
     view = {"operation_id": entity.get("id"), "operation_type": op_type,
             "parcel_id": parcel.get("object") if isinstance(parcel, dict) else parcel,
-            "date": str(started)[:10] if started else None, "duplicate": True,
+            "date": operation_day(entity, zone), "duplicate": True,
             "crop_id": (crop.get("object") if isinstance(crop, dict) else crop) if crop else None,
             "species": None, "role": None, "campaign": None, "harvest_campaign": None,
             "harvest_campaign_label": None, "reconciled": False}
@@ -132,8 +131,8 @@ async def _lookup(client, tenant_id: str, entity_id: str) -> dict | None:
         raise HTTPException(status_code=503, detail={"code": "store_unavailable"})
 
 
-def _duplicate(entity: dict, body: dict, day: date, op_type: str, tenant_id: str):
-    view = _stored_view(entity)
+def _duplicate(entity: dict, body: dict, day: date, op_type: str, tenant_id: str, zone=None):
+    view = _stored_view(entity, zone)
     if view["operation_type"] != op_type or view["date"] != day.isoformat() \
             or (body.get("parcel_id") and view["parcel_id"] != normalize_parcel_urn(str(body["parcel_id"]))):
         logger.warning("record: client_id reused with a body that differs from the stored record "
@@ -233,6 +232,17 @@ async def _treated_crop(client, tenant_id: str, parcel_urn: str, day: date, toda
         _unprocessable("crop_not_standing", "the chosen crop does not stand on the parcel that day")
 
 
+async def _zone_for(client, stored: dict, parcel_urn: str):
+    """The parcel zone when the stored operation carries a user start time (its day depends on it), else None."""
+    if not is_user_time(stored):
+        return None
+    try:
+        return parcel_zone(await _fact_parcel(client, parcel_urn))
+    except SprayTimeError as exc:
+        logger.warning("record: user start time without a usable parcel zone parcel=%s: %s", parcel_urn, exc.code)
+        return None
+
+
 async def _record_fact(tenant_id: str, user_id: str, op_type: str, day: date, body: dict):
     """A completed fact of one of the types that take no crop window (spec 3a, 3.2)."""
     if not body.get("parcel_id"):
@@ -255,7 +265,7 @@ async def _record_fact(tenant_id: str, user_id: str, op_type: str, day: date, bo
         if entity_id:
             stored = await _lookup(client, tenant_id, entity_id)
             if stored:
-                return _duplicate(stored, body, day, op_type, tenant_id)
+                return _duplicate(stored, body, day, op_type, tenant_id, await _zone_for(client, stored, parcel_urn))
         parcel = await _fact_parcel(client, parcel_urn)
         today = _today(parcel)
         if day > today + timedelta(days=1):
@@ -295,7 +305,7 @@ async def _record_fact(tenant_id: str, user_id: str, op_type: str, day: date, bo
             if not stored:
                 raise HTTPException(status_code=503, detail={"code": "store_unavailable",
                                                              "detail": "entity exists but cannot be read"})
-            return _duplicate(stored, body, day, op_type, tenant_id)
+            return _duplicate(stored, body, day, op_type, tenant_id, await _zone_for(client, stored, parcel_urn))
         except (RuntimeError, requests.RequestException) as exc:
             logger.error("record: write failed tenant=%s parcel=%s: %s", tenant_id, parcel_urn, exc)
             raise HTTPException(status_code=503, detail={"code": "store_unavailable"})

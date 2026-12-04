@@ -26,7 +26,9 @@ from ..services.pesticide_validation import (
 from ..fertilizer_composition import CompositionError, normalize_composition
 from ..services.record import CropNotStanding, treated_crop
 from ..services.record_types import RecordError, phenological_stage
-from ..services.spray_time import TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, parcel_zone, parse_start_time, start_instants
+from ..services.spray_time import (
+    TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, parcel_zone, parse_start_time, start_instants, strip_terms,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/field-operations", tags=["field-operations"])
@@ -95,11 +97,21 @@ def _resolve_actor(roles: list) -> str:
     return "user"
 
 
-def _spray_fields(body: dict):
+# Attributes only the server writes on a spraying completion, in any spelling (bare, nkz:, full IRI).
+_SPRAY_SERVER_TERMS = (TIME_SOURCE_ATTR, "startedAt", "endedAt", "hasAgriCrop", "refAgriCrop")
+
+
+def _drop_server_terms(body: dict, names, tenant_id: str, where: str) -> None:
+    dropped = strip_terms(body, names)
+    if dropped:
+        logger.warning("%s: dropped server-owned attributes from the body tenant=%s keys=%s", where, tenant_id, dropped)
+
+
+def _spray_fields(body: dict, tenant_id: str):
     """Pop and check the legal-register fields of a spraying completion: (start time, chosen crop).
 
-    timeSource is the server's to set; a client value is dropped."""
-    body.pop(TIME_SOURCE_ATTR, None)
+    timeSource, the start/end instants and the crop link are the server's to write; client values are dropped."""
+    _drop_server_terms(body, _SPRAY_SERVER_TERMS, tenant_id, "complete")
     chosen = body.pop("crop_id", None)
     try:
         start = parse_start_time(body.pop("startTime", None))
@@ -109,7 +121,7 @@ def _spray_fields(body: dict):
         stage = phenological_stage(body)
     except RecordError as exc:
         raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
-    body.pop("phenologicalStage", None)
+    strip_terms(body, ("phenologicalStage",))  # every spelling: only the checked code is written
     body.update(stage)
     return start, chosen
 
@@ -197,6 +209,7 @@ async def create_field_operation(request: Request, body: dict):
     if error:
         raise HTTPException(400, error)
     body = _composition_or_422(body["operation_type"], body)
+    _drop_server_terms(body, (TIME_SOURCE_ATTR,), tenant_id, "create")  # only a completion with a start time sets it
 
     try:
         enforce_spraying_validation(
@@ -238,6 +251,7 @@ async def create_work_order(request: Request, body: dict):
     if error:
         raise HTTPException(400, error)
     body = _composition_or_422(body["operation_type"], body)
+    _drop_server_terms(body, (TIME_SOURCE_ATTR,), tenant_id, "create")  # only a completion with a start time sets it
 
     try:
         enforce_spraying_validation(
@@ -306,7 +320,11 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
         raise HTTPException(400, error)
     body = _composition_or_422(op_type, body, stored=entity)
     spraying = op_type == "spraying"
-    start, chosen_crop = _spray_fields(body) if spraying else (None, None)
+    if spraying:
+        start, chosen_crop = _spray_fields(body, tenant_id)
+    else:
+        start, chosen_crop = None, None
+        _drop_server_terms(body, (TIME_SOURCE_ATTR,), tenant_id, "complete")
 
     link = entity.get("hasAgriParcel") or entity.get("refAgriParcel") or {}
     parcel_ref = link.get("object", "") if isinstance(link, dict) else ""
