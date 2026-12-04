@@ -960,7 +960,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
             <button
               id="operation-complete-btn"
               onClick={() => handleComplete()}
-              disabled={saving || sprayMissing.length > 0}
+              disabled={saving || sprayMissing.length > 0 || (sprayEditable && standing.loading)}
               className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
             >
               {saving ? t('saving') : t('form.complete')}

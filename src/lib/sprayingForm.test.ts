@@ -54,9 +54,17 @@ describe('bbch and chosenCrop', () => {
   it('accepts 0-99 only', () => {
     expect([bbch('0'), bbch('99'), bbch('07'), bbch('100'), bbch('-1'), bbch('a'), bbch('')]).toEqual([0, 99, 7, null, null, null, null]);
   });
-  it('prefers the user choice', () => {
-    expect(chosenCrop({ crop_id: B.crop_id }, zoned([A]))).toBe(B.crop_id);
+  it('prefers the user choice when it stands that day', () => {
+    expect(chosenCrop({ crop_id: B.crop_id }, zoned([A, B]))).toBe(B.crop_id);
     expect(chosenCrop({}, zoned([A, B]))).toBe('');
+  });
+  it('ignores a choice made for another day', () => {
+    expect(chosenCrop({ crop_id: B.crop_id }, zoned([A]))).toBe(A.crop_id);
+    expect(chosenCrop({ crop_id: B.crop_id }, zoned([]))).toBe('');
+    expect(chosenCrop({ crop_id: B.crop_id }, null)).toBe('');
+    expect(sprayingMissing({ ...FULL, crop_id: B.crop_id }, zoned([A, { ...B, crop_id: 'urn:c' }]))).toEqual(['crop_id']);
+    const r = prepareSprayingBody({ ...FULL, crop_id: B.crop_id }, zoned([]));
+    expect(r.ok && r.body.crop_id).toBeUndefined();
   });
 });
 

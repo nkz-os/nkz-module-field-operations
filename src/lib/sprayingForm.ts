@@ -27,11 +27,15 @@ function num(raw: unknown): number | undefined {
   return s !== '' && Number.isFinite(v) ? v : undefined;
 }
 
-/** The crop to send: the user's choice, or the only standing crop. */
+/**
+ * The crop to send: the user's choice when it stands on the current day, or the only standing crop.
+ * A choice made for another day (the date changed since) is ignored, never sent.
+ */
 export function chosenCrop(form: Record<string, unknown>, standing: StandingCrops | null): string {
+  if (!standing) return '';
   const picked = text(form.crop_id);
-  if (picked) return picked;
-  return standing && standing.crops.length === 1 ? standing.crops[0].crop_id : '';
+  if (picked && standing.crops.some((c) => c.crop_id === picked)) return picked;
+  return standing.crops.length === 1 ? standing.crops[0].crop_id : '';
 }
 
 /** Required fields still missing; the crop is required only when some crop stands that day. */

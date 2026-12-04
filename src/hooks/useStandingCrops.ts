@@ -20,7 +20,7 @@ export function useStandingCrops(parcelId: string | undefined, day: string): Sta
       return;
     }
     let cancelled = false;
-    setState((prev: StandingCropsState) => ({ ...prev, loading: true, error: false }));
+    setState({ data: null, loading: true, error: false });  // never the previous day's crops
     (async () => {
       try {
         const params = new URLSearchParams({ date: day });
