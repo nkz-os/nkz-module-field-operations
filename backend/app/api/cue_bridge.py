@@ -144,8 +144,9 @@ def _build_siex_payload(entity: dict) -> dict:
 
     op_type = entity.get("operationType", {}).get("value", "")
     operation_urn = entity.get("id", "")
-    started = entity.get("startedAt", {}).get("value", {})
-    raw_date = started.get("@value", "") if isinstance(started, dict) else str(started or "")
+    # The day the user gave is in endedAt (noon stamp); startedAt may be a real UTC instant.
+    stamp = (entity.get("endedAt") or entity.get("startedAt") or {}).get("value", {})
+    raw_date = stamp.get("@value", "") if isinstance(stamp, dict) else str(stamp or "")
     fecha = raw_date[:10] if raw_date else ""
     parcela_id = rel("hasAgriParcel") or rel("refAgriParcel")
 

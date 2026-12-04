@@ -128,9 +128,9 @@ def match_record(parcel_urn: str, crops: list[dict], ops: list[dict], op_type: s
     return _hit(cycle, crops)
 
 
-def current_cycle(parcel_urn: str, crops: list[dict], ops: list[dict], day: date, today: date,
-                  sown_only: bool = False, prefer_cover: bool = False) -> CropCycle | None:
-    """The one crop standing on ``day``, preferring the main crop; None when none or several remain.
+def standing_cycles(parcel_urn: str, crops: list[dict], ops: list[dict], day: date, today: date,
+                    sown_only: bool = False) -> list[CropCycle]:
+    """Every crop cycle standing on ``day`` (started on or before it, not ended before it).
 
     ``sown_only`` keeps cycles whose start is a fact (sown or planted), not a plan."""
     timeline = resolve_crop_cycles(parcel_urn, crops, ops, max(today, day))
@@ -138,6 +138,32 @@ def current_cycle(parcel_urn: str, crops: list[dict], ops: list[dict], day: date
                 if cy.start.date and cy.start.date <= day and (cy.end.date is None or day <= cy.end.date)]
     if sown_only:
         standing = [cy for cy in standing if cy.start.provenance in _FACTS]
+    return standing
+
+
+class CropNotStanding(ValueError):
+    """The crop the user chose is not one of the cycles standing on the day of the operation."""
+
+
+def treated_crop(parcel_urn: str, crops: list[dict], ops: list[dict], day: date, today: date,
+                 chosen) -> str | None:
+    """The crop a spraying treated: the user's choice when it stands that day, else the single
+    standing crop; None when none or several stand and the user chose none."""
+    if chosen not in (None, ""):
+        if not isinstance(chosen, str) or chosen not in {
+                cy.crop_id for cy in standing_cycles(parcel_urn, crops, ops, day, today)}:
+            raise CropNotStanding(str(chosen))
+        return chosen
+    cycle = current_cycle(parcel_urn, crops, ops, day, today)
+    return cycle.crop_id if cycle else None
+
+
+def current_cycle(parcel_urn: str, crops: list[dict], ops: list[dict], day: date, today: date,
+                  sown_only: bool = False, prefer_cover: bool = False) -> CropCycle | None:
+    """The one crop standing on ``day``, preferring the main crop; None when none or several remain.
+
+    ``sown_only`` keeps cycles whose start is a fact (sown or planted), not a plan."""
+    standing = standing_cycles(parcel_urn, crops, ops, day, today, sown_only=sown_only)
     if prefer_cover:  # the stand a terminating tillage will end
         covers = [cy for cy in standing if cy.role in ("cover_crop", "catch_crop")]
         if covers:

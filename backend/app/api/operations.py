@@ -4,7 +4,10 @@ from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from nkz_platform_sdk.crop_timeline import local_today
+from nkz_platform_sdk.crop_timeline import load_crop_data, local_today, normalize_parcel_urn
+from nkz_platform_sdk.orion import OrionClient
+
+from .. import config
 
 from ..services import irrigation_bridge
 from ..config import VALID_OPERATION_TYPES, VALID_STATUSES
@@ -21,6 +24,9 @@ from ..services.pesticide_validation import (
     validate_spraying_product,
 )
 from ..fertilizer_composition import CompositionError, normalize_composition
+from ..services.record import CropNotStanding, treated_crop
+from ..services.record_types import RecordError, phenological_stage
+from ..services.spray_time import TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, parcel_zone, parse_start_time, start_instants
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/field-operations", tags=["field-operations"])
@@ -87,6 +93,49 @@ def _resolve_actor(roles: list) -> str:
     if _FIELD_MANAGER_ROLES.intersection(roles):
         return "field_manager"
     return "user"
+
+
+def _spray_fields(body: dict):
+    """Pop and check the legal-register fields of a spraying completion: (start time, chosen crop).
+
+    timeSource is the server's to set; a client value is dropped."""
+    body.pop(TIME_SOURCE_ATTR, None)
+    chosen = body.pop("crop_id", None)
+    try:
+        start = parse_start_time(body.pop("startTime", None))
+    except SprayTimeError as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+    try:
+        stage = phenological_stage(body)
+    except RecordError as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+    body.pop("phenologicalStage", None)
+    body.update(stage)
+    return start, chosen
+
+
+def _has_crop_link(entity: dict) -> bool:
+    # The broker may compact hasAgriCrop back under the legacy alias (same IRI in the context).
+    return any(entity.get(k) for k in ("hasAgriCrop", "refAgriCrop"))
+
+
+async def _spray_crop(tenant_id: str, parcel_ref: str, day: date, today: date, chosen) -> str | None:
+    """The crop a completed spraying treated (see services.record.treated_crop)."""
+    client = OrionClient(tenant_id, base_url=config.ORION_URL, context_url=config.CONTEXT_URL)
+    try:
+        _, crops, ops = await load_crop_data(client, normalize_parcel_urn(parcel_ref))
+        return treated_crop(parcel_ref, crops, ops, day, today, chosen)
+    except CropNotStanding:
+        _unprocessable("crop_not_standing", "the chosen crop does not stand on the parcel that day")
+    except Exception as exc:  # noqa: BLE001
+        if chosen not in (None, ""):  # a chosen crop is never stored unchecked
+            logger.warning("complete: crop data unavailable tenant=%s parcel=%s: %s", tenant_id, parcel_ref, exc)
+            raise HTTPException(status_code=503, detail={"code": "crop_data_unavailable"})
+        logger.exception("complete: crop lookup failed, completing without hasAgriCrop tenant=%s parcel=%s",
+                         tenant_id, parcel_ref)
+        return None
+    finally:
+        await client.close()
 
 
 def _get_or_404(tenant_id: str, operation_id: str) -> dict:
@@ -256,13 +305,15 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
     if error:
         raise HTTPException(400, error)
     body = _composition_or_422(op_type, body, stored=entity)
+    spraying = op_type == "spraying"
+    start, chosen_crop = _spray_fields(body) if spraying else (None, None)
 
     link = entity.get("hasAgriParcel") or entity.get("refAgriParcel") or {}
     parcel_ref = link.get("object", "") if isinstance(link, dict) else ""
     ended_at = started_at = None
     check_meter = op_type == "irrigation" and _prop_val(entity.get("dataSource")) != "sensor" and bool(parcel_ref)
     parcel = None
-    if completed_on not in (None, "") or check_meter:
+    if completed_on not in (None, "") or check_meter or (spraying and parcel_ref):
         parcel = get_entity(tenant_id, parcel_ref) if parcel_ref else None
         if not parcel:
             logger.warning(
@@ -277,13 +328,21 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
             _unprocessable("invalid_date", "completedOn must be YYYY-MM-DD")
         if day > _today(parcel or {}):
             _unprocessable("future_date", "completedOn cannot be in the future")
-    elif check_meter:
+    elif check_meter or start is not None:
         day = _today(parcel or {})  # both records must agree on the day that was checked
     if day is not None:
         ended_at = f"{day.isoformat()}T12:00:00Z"
         started_day = _day_of(entity.get("startedAt"))
         if started_day is not None and started_day > day:
             started_at = ended_at
+    if start is not None:
+        if not parcel:
+            _unprocessable("parcel_timezone_missing", "the parcel cannot be read: record without a start time")
+        try:
+            started_at, ended_at = start_instants(day, start, parcel_zone(parcel))
+        except SprayTimeError as exc:
+            raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+        body[TIME_SOURCE_ATTR] = USER_TIME
 
     missing = validate_completion_fields(op_type, entity)
     for field in list(missing):
@@ -305,6 +364,13 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
         _pesticide_422(str(exc))
 
     raw_attrs = None
+    if spraying and parcel_ref and (chosen_crop not in (None, "") or not _has_crop_link(entity)):
+        crop_day = day or _today(parcel or {})
+        crop_id = await _spray_crop(tenant_id, parcel_ref, crop_day, _today(parcel or {}), chosen_crop)
+        if crop_id:
+            raw_attrs = {"hasAgriCrop": {"type": "Relationship", "object": crop_id}}
+    elif chosen_crop not in (None, ""):
+        _unprocessable("crop_not_standing", "the operation has no parcel to check the crop against")
     meter_review = None
     if check_meter:
         sensor_op = _sensor_op_of_day(tenant_id, parcel_ref, day)
