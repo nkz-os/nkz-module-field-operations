@@ -17,6 +17,7 @@ import {
   type SprayRequired, type StandingCrops,
 } from '../lib/sprayingForm';
 import { useStandingCrops, type StandingCropsState } from '../hooks/useStandingCrops';
+import { sprayingSummary } from '../lib/sprayingSummary';
 import {
   duplicateChoices, needsDuplicateReview, parseSensorConflict, withSensorOverlap,
   type SensorConflict, type SensorOverlap,
@@ -102,6 +103,39 @@ export function SprayLegalFields({ form, onChange, t, standing, missing = [] }: 
           onChange={set('phenologicalStage')} className={INPUT_CLASS} />
       </label>
     </>
+  );
+}
+
+/** The day a stored operation belongs to: a record's own day (REG-YYYY-MM-DD), else its local day. */
+export function storedDay(op: Operation): string {
+  const order = op.workOrder?.value ?? '';
+  const m = /^REG-(\d{4}-\d{2}-\d{2})$/.exec(order);
+  return m ? m[1] : localDay(operationDay(op));
+}
+
+/** A completed spraying, read-only: the register fields as stored. */
+export function SprayingSummaryView({ operation, standing, t }: {
+  operation: Operation;
+  standing: StandingCropsState;
+  t: (key: string, opts?: Record<string, unknown>) => string;
+}) {
+  const s = sprayingSummary(operation as unknown as Record<string, unknown>, standing.data?.timeZone ?? undefined);
+  const crop = s.cropId ? standing.data?.crops.find((c) => c.crop_id === s.cropId) : undefined;
+  const cropText = crop ? cropOptionLabel(crop, t) : s.cropId ? (s.cropId.split(':').pop() ?? s.cropId) : null;
+  const rows: [string, string | null][] = [
+    ['spraySummary.product', s.product], ['spraySummary.registry', s.registry], ['spraySummary.dose', s.dose],
+    ['spraySummary.treatedArea', s.treatedAreaHa], ['spraySummary.target', s.target], ['spraySummary.crop', cropText],
+    ['spraySummary.startTime', s.startTime], ['spraySummary.bbch', s.bbch],
+  ];
+  return (
+    <dl id="spraying-summary" className="mt-4 space-y-2">
+      {rows.map(([key, value]) => (
+        <div key={key}>
+          <dt className="text-xs text-nkz-text-muted">{t(key)}</dt>
+          <dd className="text-sm font-semibold text-nkz-text-primary">{value ?? '—'}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -449,6 +483,9 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
   const sprayEditable = opType === 'spraying' && canEdit;
   const standing = useStandingCrops(sprayEditable ? operation.hasAgriParcel?.object : undefined, completedOn);
   const sprayMissing = sprayEditable ? sprayingMissing(form, standing.data) : [];
+  const sprayShown = opType === 'spraying' && status === 'completed';
+  // The crop's name and the parcel zone (for the start time) of a stored spraying, read like the form reads them.
+  const shownCrops = useStandingCrops(sprayShown ? operation.hasAgriParcel?.object : undefined, sprayShown ? storedDay(operation) : '');
   // The moment "start" was pressed is offered as the start time; the user confirms or clears it.
   const proposal = useRef<{ day: string; value: string } | null>(null);
   useEffect(() => {
@@ -773,6 +810,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
                   <p className="text-sm text-nkz-text-muted italic">
                     {t('form.readOnly')}
                   </p>
+                  {sprayShown && <SprayingSummaryView operation={operation} standing={shownCrops} t={t} />}
                   {(grade || nForm) && (
                     <dl className="mt-4 space-y-2">
                       {grade && (

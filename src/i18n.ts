@@ -102,6 +102,16 @@ const en = {
       crop_data_unavailable: 'The crops of the parcel could not be read. Try again.',
     },
   },
+  spraySummary: {
+    product: 'Product',
+    registry: 'Registry number',
+    dose: 'Dose',
+    treatedArea: 'Treated area',
+    target: 'Pest or reason',
+    crop: 'Treated crop',
+    startTime: 'Start time',
+    bbch: 'BBCH growth stage',
+  },
   recordSpray: {
     open: 'Record treatment',
     title: 'Record a phytosanitary treatment that happened',
@@ -403,6 +413,16 @@ const es = {
       invalid_phenological_stage: 'El estado BBCH debe ser un número de 0 a 99.',
       crop_data_unavailable: 'No se pudieron leer los cultivos de la parcela. Vuelve a intentarlo.',
     },
+  },
+  spraySummary: {
+    product: 'Producto',
+    registry: 'Nº de registro',
+    dose: 'Dosis',
+    treatedArea: 'Superficie tratada',
+    target: 'Plaga o motivo',
+    crop: 'Cultivo tratado',
+    startTime: 'Hora de inicio',
+    bbch: 'Estado BBCH',
   },
   recordSpray: {
     open: 'Anotar tratamiento',
