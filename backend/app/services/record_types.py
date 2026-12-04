@@ -223,7 +223,8 @@ def _stage_code(raw) -> str | None:
     return f"{value:02d}" if 0 <= value <= 99 else None
 
 
-def _phenological_stage(body: dict) -> dict:
+def phenological_stage(body: dict) -> dict:
+    """``{phenologicalStage: "NN"}`` from the body, ``{}`` when absent; RecordError when not a BBCH code."""
     raw = body.get("phenologicalStage")
     if _empty(raw):
         return {}
@@ -255,6 +256,7 @@ def build_attrs(operation_type: str, body: dict) -> dict:
         attrs = _fertilization(body)
     elif operation_type == "spraying":
         attrs = _spraying(body)
+        attrs.update(phenological_stage(body))  # the register's BBCH, "where relevant"
     elif operation_type == "tillage":
         attrs = _tillage(body)
     elif operation_type == "haymaking":
@@ -267,7 +269,7 @@ def build_attrs(operation_type: str, body: dict) -> dict:
     elif operation_type == "scouting":
         platform = DEFAULT_PLATFORM if _empty(body.get("platformType")) else body["platformType"]
         attrs = {"platformType": _choice("platformType", platform, PLATFORM_TYPES)}
-        attrs.update(_phenological_stage(body))
+        attrs.update(phenological_stage(body))
     else:
         raise RecordError("unsupported_type", f"operation_type must be one of: {', '.join(NEW_TYPES)}")
     attrs.update(_notes(body, required=operation_type == "scouting"))

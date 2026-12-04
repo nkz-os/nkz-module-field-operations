@@ -192,5 +192,24 @@
     "invalidType": "Invalid file type (JPG, PNG or HEIC)",
     "uploading": "Uploading...",
     "uploadError": "Upload failed. Please try again."
+  },
+  "sprayLegal": {
+    "crop": "Treated crop",
+    "cropLoading": "Loading the crops of that day…",
+    "cropUnavailable": "The crops of that day could not be read; the treatment is saved without a crop.",
+    "noCrop": "No crop stands that day: complete the crop or the land use in the CUE record.",
+    "treatedAreaHa": "Treated area (ha)",
+    "startTime": "Start time (optional)",
+    "noTimeZone": "The parcel has no time zone: set it to give a start time, or save without one.",
+    "bbch": "BBCH growth stage (0-99, optional)",
+    "missing": "Required for the treatment register: registry number, treated area and crop (*).",
+    "error": {
+      "invalid_start_time": "Invalid start time (HH:MM).",
+      "parcel_timezone_missing": "The parcel has no time zone: set it or save without a start time.",
+      "parcel_timezone_invalid": "The parcel time zone is not valid: fix it or save without a start time.",
+      "crop_not_standing": "That crop does not stand on the parcel that day.",
+      "invalid_phenological_stage": "The BBCH stage must be a number from 0 to 99.",
+      "crop_data_unavailable": "The crops of the parcel could not be read. Try again."
+    }
   }
 }

@@ -1,8 +1,12 @@
 """Bridge to nkz-module-cue for SIEX product validation and registration."""
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 import httpx
 
 from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET
+from ..services.spray_time import SprayTimeError, is_user_time, operation_day, parcel_zone
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/field-operations/cue", tags=["cue-bridge"])
 
@@ -80,7 +84,7 @@ async def register_in_siex(operation_id: str, request: Request):
     if op_type not in ("spraying", "fertilization"):
         raise HTTPException(400, f"SIEX registration only for spraying/fertilization, not {op_type}")
 
-    payload = _build_siex_payload(entity)
+    payload = _build_siex_payload(entity, _parcel_zone_for(tenant_id, entity, get_entity))
     endpoint = f"{_CUE}/tratamientos" if op_type == "spraying" else f"{_CUE}/fertilizaciones"
 
     async with httpx.AsyncClient(timeout=10) as client:
@@ -100,6 +104,23 @@ async def register_in_siex(operation_id: str, request: Request):
         })
 
     return {"siex_id": siex_id, "operation_id": operation_id}
+
+
+def _parcel_zone_for(tenant_id: str, entity: dict, get_entity):
+    """The parcel zone of an operation with a user start time; None otherwise or when unusable (day from endedAt)."""
+    if not is_user_time(entity):
+        return None
+    link = entity.get("hasAgriParcel") or entity.get("refAgriParcel") or {}
+    parcel_ref = link.get("object", "") if isinstance(link, dict) else ""
+    try:
+        return parcel_zone(get_entity(tenant_id, parcel_ref) if parcel_ref else None)
+    except SprayTimeError as exc:
+        logger.warning("registrar-siex: user start time without a usable parcel zone tenant=%s operation=%s: %s",
+                       tenant_id, entity.get("id"), exc.code)
+        return None
+    except RuntimeError as exc:  # parcel unreadable: CUE reads the operation itself; this day is the legacy field
+        logger.warning("registrar-siex: parcel unreadable tenant=%s operation=%s: %s", tenant_id, entity.get("id"), exc)
+        return None
 
 
 # Answers of CUE that are a decision about the record, not a failure of the service.
@@ -131,7 +152,8 @@ def _cue_error(resp) -> object:
         return resp.text
 
 
-def _build_siex_payload(entity: dict) -> dict:
+def _build_siex_payload(entity: dict, zone=None) -> dict:
+    """``zone`` is the parcel time zone: the day of an operation with a user start time depends on it."""
     def val(field, default=None):
         attr = entity.get(field)
         return attr.get("value", default) if isinstance(attr, dict) else default
@@ -144,9 +166,7 @@ def _build_siex_payload(entity: dict) -> dict:
 
     op_type = entity.get("operationType", {}).get("value", "")
     operation_urn = entity.get("id", "")
-    started = entity.get("startedAt", {}).get("value", {})
-    raw_date = started.get("@value", "") if isinstance(started, dict) else str(started or "")
-    fecha = raw_date[:10] if raw_date else ""
+    fecha = operation_day(entity, zone) or ""
     parcela_id = rel("hasAgriParcel") or rel("refAgriParcel")
 
     if op_type == "spraying":

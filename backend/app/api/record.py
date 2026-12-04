@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 import httpx
 import requests
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from nkz_platform_sdk.crop_cycles import UPROOTING, resolve_crop_cycles
 from nkz_platform_sdk.crop_timeline import (
@@ -30,8 +30,12 @@ from .. import config
 from ..config import REQUIRED_FIELDS
 from ..orion_ops import EntityAlreadyExists, create_operation
 from ..services.crop_cycles_writer import reconcile_parcel
-from ..services.record import RECORDABLE, current_cycle, match_record
+from ..services.record import RECORDABLE, CropNotStanding, current_cycle, match_record, standing_cycles, treated_crop
 from ..services.record_types import NEW_TYPES, RecordError, STAGE_ATTR, build_attrs, read_phenological_stage
+from ..services.spray_time import (
+    TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, is_user_time, operation_day, parcel_zone, parcel_zone_name,
+    parse_start_time, start_instants,
+)
 from ..state_machine import validate_sowing_method
 
 logger = logging.getLogger(__name__)
@@ -87,20 +91,19 @@ def _first(entity: dict, *names):
     return None
 
 
-def _stored_view(entity: dict) -> dict:
-    """The 200 answer for a record that already exists, from what the entity keeps."""
+def _stored_view(entity: dict, zone=None) -> dict:
+    """The 200 answer for a record that already exists, from what the entity keeps.
+
+    ``zone`` is the parcel time zone, needed only for an operation with a user start time."""
     op_type = _value(entity.get("operationType"))
     if op_type == "tillage" and _value(entity.get("tillageType")) == UPROOTING:
         op_type = "uprooting"
     # The broker may compact these back under the legacy alias (same IRI in the context).
     parcel = _first(entity, "hasAgriParcel", "refAgriParcel")
     crop = _first(entity, "hasAgriCrop", "refAgriCrop")
-    started = _value(entity.get("startedAt"))
-    if isinstance(started, dict):
-        started = started.get("@value")
     view = {"operation_id": entity.get("id"), "operation_type": op_type,
             "parcel_id": parcel.get("object") if isinstance(parcel, dict) else parcel,
-            "date": str(started)[:10] if started else None, "duplicate": True,
+            "date": operation_day(entity, zone), "duplicate": True,
             "crop_id": (crop.get("object") if isinstance(crop, dict) else crop) if crop else None,
             "species": None, "role": None, "campaign": None, "harvest_campaign": None,
             "harvest_campaign_label": None, "reconciled": False}
@@ -128,8 +131,8 @@ async def _lookup(client, tenant_id: str, entity_id: str) -> dict | None:
         raise HTTPException(status_code=503, detail={"code": "store_unavailable"})
 
 
-def _duplicate(entity: dict, body: dict, day: date, op_type: str, tenant_id: str):
-    view = _stored_view(entity)
+def _duplicate(entity: dict, body: dict, day: date, op_type: str, tenant_id: str, zone=None):
+    view = _stored_view(entity, zone)
     if view["operation_type"] != op_type or view["date"] != day.isoformat() \
             or (body.get("parcel_id") and view["parcel_id"] != normalize_parcel_urn(str(body["parcel_id"]))):
         logger.warning("record: client_id reused with a body that differs from the stored record "
@@ -209,6 +212,37 @@ async def _fact_crop(client, tenant_id: str, parcel_urn: str, day: date, today: 
         return None
 
 
+def _spray_time_error(exc: SprayTimeError):
+    raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+
+
+async def _treated_crop(client, tenant_id: str, parcel_urn: str, day: date, today: date, chosen) -> str | None:
+    """hasAgriCrop of a spraying: the chosen crop must stand that day; without a choice, best effort."""
+    if chosen in (None, ""):
+        cycle = await _fact_crop(client, tenant_id, parcel_urn, day, today, required=False)
+        return cycle.crop_id if cycle else None
+    try:
+        _, crops, ops = await load_crop_data(client, parcel_urn)
+    except Exception as exc:  # noqa: BLE001 — a chosen crop is never stored unchecked
+        logger.warning("record: crop data unavailable parcel=%s: %s", parcel_urn, exc)
+        raise HTTPException(status_code=503, detail={"code": "crop_data_unavailable"})
+    try:
+        return treated_crop(parcel_urn, crops, ops, day, today, chosen)
+    except CropNotStanding:
+        _unprocessable("crop_not_standing", "the chosen crop does not stand on the parcel that day")
+
+
+async def _zone_for(client, stored: dict, parcel_urn: str):
+    """The parcel zone when the stored operation carries a user start time (its day depends on it), else None."""
+    if not is_user_time(stored):
+        return None
+    try:
+        return parcel_zone(await _fact_parcel(client, parcel_urn))
+    except SprayTimeError as exc:
+        logger.warning("record: user start time without a usable parcel zone parcel=%s: %s", parcel_urn, exc.code)
+        return None
+
+
 async def _record_fact(tenant_id: str, user_id: str, op_type: str, day: date, body: dict):
     """A completed fact of one of the types that take no crop window (spec 3a, 3.2)."""
     if not body.get("parcel_id"):
@@ -219,6 +253,11 @@ async def _record_fact(tenant_id: str, user_id: str, op_type: str, day: date, bo
         attrs = build_attrs(op_type, body)
     except RecordError as exc:
         raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+    spraying = op_type == "spraying"
+    try:
+        start = parse_start_time(body.get("startTime")) if spraying else None
+    except SprayTimeError as exc:
+        _spray_time_error(exc)
     entity_id = _common(body, tenant_id)
     parcel_urn = normalize_parcel_urn(str(body["parcel_id"]))
     client = _orion(tenant_id)
@@ -226,41 +265,52 @@ async def _record_fact(tenant_id: str, user_id: str, op_type: str, day: date, bo
         if entity_id:
             stored = await _lookup(client, tenant_id, entity_id)
             if stored:
-                return _duplicate(stored, body, day, op_type, tenant_id)
+                return _duplicate(stored, body, day, op_type, tenant_id, await _zone_for(client, stored, parcel_urn))
         parcel = await _fact_parcel(client, parcel_urn)
         today = _today(parcel)
         if day > today + timedelta(days=1):
             raise HTTPException(status_code=409, detail={"code": "future_date"})
-        needs_crop = op_type in ("haymaking", "baling")
-        cycle = await _fact_crop(client, tenant_id, parcel_urn, day, today, needs_crop,
-                                 prefer_cover=attrs.get("tillageType") in _TERMINATING)
-        if needs_crop:
-            if cycle is None or not cycle.species:
-                raise HTTPException(status_code=409, detail={"code": "no_crop_on_date"})
-            attrs["cropType"] = cycle.species
-        if cycle:
-            attrs["crop_id"] = cycle.crop_id
-
         stamp = f"{day.isoformat()}T12:00:00Z"
+        started_at = ended_at = stamp
+        if start is not None:
+            try:
+                started_at, ended_at = start_instants(day, start, parcel_zone(parcel))
+            except SprayTimeError as exc:
+                _spray_time_error(exc)
+            attrs[TIME_SOURCE_ATTR] = USER_TIME
+        needs_crop = op_type in ("haymaking", "baling")
+        if spraying:
+            crop_id = await _treated_crop(client, tenant_id, parcel_urn, day, today, body.get("crop_id"))
+        else:
+            cycle = await _fact_crop(client, tenant_id, parcel_urn, day, today, needs_crop,
+                                     prefer_cover=attrs.get("tillageType") in _TERMINATING)
+            if needs_crop:
+                if cycle is None or not cycle.species:
+                    raise HTTPException(status_code=409, detail={"code": "no_crop_on_date"})
+                attrs["cropType"] = cycle.species
+            crop_id = cycle.crop_id if cycle else None
+        if crop_id:
+            attrs["crop_id"] = crop_id
+
         extra = {"entity_id": entity_id} if entity_id else {}
         try:
             entity = await asyncio.to_thread(
                 create_operation, tenant_id,
                 parcel_id=parcel_urn, operation_type=op_type, work_order=f"REG-{day.isoformat()}",
                 operator=user_id, data_source="manual", status="completed",
-                startedAt=stamp, endedAt=stamp, **extra, **attrs,
+                startedAt=started_at, endedAt=ended_at, **extra, **attrs,
             )
         except EntityAlreadyExists:
             stored = await _lookup(client, tenant_id, entity_id) if entity_id else None
             if not stored:
                 raise HTTPException(status_code=503, detail={"code": "store_unavailable",
                                                              "detail": "entity exists but cannot be read"})
-            return _duplicate(stored, body, day, op_type, tenant_id)
+            return _duplicate(stored, body, day, op_type, tenant_id, await _zone_for(client, stored, parcel_urn))
         except (RuntimeError, requests.RequestException) as exc:
             logger.error("record: write failed tenant=%s parcel=%s: %s", tenant_id, parcel_urn, exc)
             raise HTTPException(status_code=503, detail={"code": "store_unavailable"})
-        logger.info("record: %s tenant=%s parcel=%s crop=%s op=%s", op_type, tenant_id, parcel_urn,
-                    cycle.crop_id if cycle else None, entity.get("id"))
+        logger.info("record: %s tenant=%s parcel=%s crop=%s op=%s start_time=%s", op_type, tenant_id, parcel_urn,
+                    crop_id, entity.get("id"), "user" if start is not None else "unknown")
 
         reconciled = False
         if attrs.get("tillageType") in _TERMINATING and config.CROP_CYCLES_WRITER_ENABLED:
@@ -271,13 +321,15 @@ async def _record_fact(tenant_id: str, user_id: str, op_type: str, day: date, bo
             except Exception as exc:  # noqa: BLE001 — the record stands; the sweep catches up
                 logger.warning("record: reconcile failed tenant=%s parcel=%s: %s", tenant_id, parcel_urn, exc)
         answer = {"operation_id": entity.get("id"), "operation_type": op_type, "parcel_id": parcel_urn,
-                  "date": day.isoformat(), "duplicate": False, "crop_id": cycle.crop_id if cycle else None,
+                  "date": day.isoformat(), "duplicate": False, "crop_id": crop_id,
                   "species": None, "role": None, "campaign": None, "harvest_campaign": None,
                   "harvest_campaign_label": None, "reconciled": reconciled}
         if STAGE_ATTR in attrs:
             answer["phenologicalStage"] = attrs[STAGE_ATTR]
-        if op_type == "spraying":
+        if spraying:
             answer["authorization"] = "not_checked"  # no CUE check in v1
+            if start is not None:
+                answer["startedAt"], answer[TIME_SOURCE_ATTR] = started_at, USER_TIME
         return JSONResponse(status_code=201, content=answer)
     finally:
         await client.close()
@@ -388,6 +440,39 @@ async def record_operation(request: Request, body: dict):
                 "reconciled": reconciled}
     finally:
         await client.close()
+
+
+def _name_of(crop: dict) -> str | None:
+    name = crop.get("name")
+    name = name.get("value") if isinstance(name, dict) else name
+    return name if isinstance(name, str) else None
+
+
+@router.get("/parcels/{parcel_id}/standing-crops")
+async def standing_crops(request: Request, parcel_id: str, on: str | None = Query(None, alias="date")):
+    """The crops standing on a parcel on a day, and the parcel time zone (a start time needs it).
+
+    Feeds the spraying form: the user picks the treated crop when several stand."""
+    tenant_id = request.state.tenant_id
+    if not _PARCEL.match(parcel_id):
+        _unprocessable("invalid_parcel", "parcel_id is not a parcel id")
+    parcel_urn = normalize_parcel_urn(parcel_id)
+    client = _orion(tenant_id)
+    try:
+        parcel, crops, ops = await _crop_data(client, parcel_urn)
+        today = _today(parcel)
+        day = _parse_day(on) if on else today
+        try:
+            standing = standing_cycles(parcel_urn, crops, ops, day, today)
+        except Exception as exc:  # noqa: BLE001 — the form shows a retry, never a 500
+            logger.warning("record: crop resolution failed tenant=%s parcel=%s: %s", tenant_id, parcel_urn, exc)
+            raise HTTPException(status_code=503, detail={"code": "crop_data_unavailable"})
+    finally:
+        await client.close()
+    by_id = {c.get("id"): c for c in crops}
+    return {"date": day.isoformat(), "timeZone": parcel_zone_name(parcel),
+            "crops": [{"crop_id": cy.crop_id, "species": cy.species, "role": cy.role,
+                       "name": _name_of(by_id.get(cy.crop_id, {}))} for cy in standing]}
 
 
 def _cycle_view(cy, crops_by_id: dict) -> dict:
