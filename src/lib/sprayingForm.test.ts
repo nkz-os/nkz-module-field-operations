@@ -30,7 +30,7 @@ describe('prepareSprayingBody', () => {
   it('sends numbers as numbers, the start time, the stage and the crop', () => {
     const r = prepareSprayingBody({ ...FULL, startTime: '08:30', phenologicalStage: '7', productName: 'X' }, zoned());
     expect(r).toEqual({ ok: true, body: {
-      productRegistryRef: 'ES-00001', treatedAreaHa: 2.5, startTime: '08:30', phenologicalStage: 7,
+      productRegistryRef: 'ES-00001', treatedAreaHa: 2.5, startTime: '08:30', phenologicalStage: '07',
       productName: 'X', crop_id: A.crop_id,
     } });
   });

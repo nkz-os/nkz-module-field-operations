@@ -68,7 +68,7 @@ export function prepareSprayingBody(
   if (stageRaw) {
     const stage = bbch(stageRaw);
     if (stage === null) return { ok: false, errorKey: 'sprayLegal.error.invalid_phenological_stage' };
-    body.phenologicalStage = stage;
+    body.phenologicalStage = String(stage).padStart(2, '0');  // the stored form: two digits
   }
   const start = text(form.startTime);
   if (start) {
