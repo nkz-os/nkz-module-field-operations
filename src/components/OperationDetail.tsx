@@ -1,5 +1,5 @@
 import { API_ORIGIN } from '../lib/apiOrigin';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth, useTranslation } from '@nekazari/sdk';
 import PhotoUpload from './PhotoUpload';
 import PlanSummaryPanel from './PlanSummaryPanel';
@@ -12,6 +12,11 @@ import {
 import { buildCompleteBody, dateErrorKey, localDay } from '../lib/completeBody';
 import { canCorrectSensorOperation, SENSOR_OPERATION_MANAGER_ROLES } from '../lib/sensorOperation';
 import { siexRefusalKey } from '../lib/siexRefusal';
+import {
+  chosenCrop, prepareSprayingBody, proposedStartTime, sprayErrorKey, sprayingMissing,
+  type SprayRequired, type StandingCrops,
+} from '../lib/sprayingForm';
+import { useStandingCrops, type StandingCropsState } from '../hooks/useStandingCrops';
 import {
   duplicateChoices, needsDuplicateReview, parseSensorConflict, withSensorOverlap,
   type SensorConflict, type SensorOverlap,
@@ -33,6 +38,71 @@ interface FormFieldsProps {
   onChange: (f: Record<string, unknown>) => void;
   t: (key: string, opts?: Record<string, unknown>) => string;
   parcelId?: string;
+  /** Spraying only: crops standing on the completion day and the parcel time zone. */
+  standing?: StandingCropsState;
+  missing?: SprayRequired[];
+}
+
+const INPUT_CLASS = 'mt-0.5 block w-full rounded-md border border-nkz-border bg-nkz-bg px-2 py-1.5 text-sm text-nkz-text-primary focus:outline-none focus:ring-1 focus:ring-nkz-accent-base disabled:opacity-50';
+const LABEL_CLASS = 'text-xs font-medium text-nkz-text-muted';
+
+function cropOptionLabel(c: StandingCrops['crops'][number], t: (k: string) => string): string {
+  const base = c.name || c.species || c.crop_id;
+  return c.role && c.role !== 'main_crop' ? `${base} (${t(`record.role.${c.role}`)})` : base;
+}
+
+/** The register's crop, start time and BBCH stage of a spraying (Reg. (EU) 2023/564, annex). */
+export function SprayLegalFields({ form, onChange, t, standing, missing = [] }: FormFieldsProps) {
+  const data = standing?.data ?? null;
+  const crops = data?.crops ?? [];
+  const crop = chosenCrop(form, data);
+  const required = (field: SprayRequired) => (missing.includes(field) ? ' *' : '');
+  const set = (field: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    onChange({ ...form, [field]: e.target.value });
+
+  let cropField: React.ReactNode;
+  if (standing?.loading) {
+    cropField = <p className="text-xs text-nkz-text-muted">{t('sprayLegal.cropLoading')}</p>;
+  } else if (standing?.error) {
+    cropField = <p className="text-xs text-nkz-warning-strong">{t('sprayLegal.cropUnavailable')}</p>;
+  } else if (crops.length === 0) {
+    cropField = <p id="spray-no-crop" className="text-xs text-nkz-text-muted">{t('sprayLegal.noCrop')}</p>;
+  } else if (crops.length === 1) {
+    cropField = <p id="spray-crop-single" className="text-sm text-nkz-text-primary">{cropOptionLabel(crops[0], t)}</p>;
+  } else {
+    cropField = (
+      <select id="spray-crop" value={crop} onChange={set('crop_id')} className={INPUT_CLASS}>
+        <option value="">—</option>
+        {crops.map((c) => <option key={c.crop_id} value={c.crop_id}>{cropOptionLabel(c, t)}</option>)}
+      </select>
+    );
+  }
+  const noZone = !!data && !data.timeZone;
+
+  return (
+    <>
+      <label className="block">
+        <span className={LABEL_CLASS}>{t('sprayLegal.crop')}{required('crop_id')}</span>
+        {cropField}
+      </label>
+      <label className="block">
+        <span className={LABEL_CLASS}>{t('sprayLegal.treatedAreaHa')}{required('treatedAreaHa')}</span>
+        <input id="spray-treated-area" type="text" inputMode="decimal" value={(form.treatedAreaHa as string) ?? ''}
+          onChange={set('treatedAreaHa')} className={INPUT_CLASS} />
+      </label>
+      <label className="block">
+        <span className={LABEL_CLASS}>{t('sprayLegal.startTime')}</span>
+        <input id="spray-start-time" type="time" value={(form.startTime as string) ?? ''} disabled={noZone || !data}
+          onChange={set('startTime')} className={INPUT_CLASS} />
+        {noZone && <span className="text-xs text-nkz-text-muted">{t('sprayLegal.noTimeZone')}</span>}
+      </label>
+      <label className="block">
+        <span className={LABEL_CLASS}>{t('sprayLegal.bbch')}</span>
+        <input id="spray-bbch" type="text" inputMode="numeric" maxLength={2} value={(form.phenologicalStage as string) ?? ''}
+          onChange={set('phenologicalStage')} className={INPUT_CLASS} />
+      </label>
+    </>
+  );
 }
 
 function FieldInput({
@@ -86,7 +156,7 @@ function FieldSelect({
   );
 }
 
-function SprayingFields({ form, onChange, t, parcelId }: FormFieldsProps) {
+function SprayingFields({ form, onChange, t, parcelId, standing, missing = [] }: FormFieldsProps) {
   const productName = (form.productName as string) ?? '';
   const validation = usePesticideValidation(parcelId, productName);
 
@@ -95,7 +165,8 @@ function SprayingFields({ form, onChange, t, parcelId }: FormFieldsProps) {
       <FieldInput label={t('fields.productName')} field="productName" form={form} onChange={onChange} t={t} />
       <PesticideValidationBadge validation={validation} t={t} />
       <FieldInput label={t('fields.productRate')} field="productRate" type="number" form={form} onChange={onChange} t={t} />
-      <FieldInput label={t('fields.productRegistryRef')} field="productRegistryRef" form={form} onChange={onChange} t={t} />
+      <FieldInput label={`${t('fields.productRegistryRef')}${missing.includes('productRegistryRef') ? ' *' : ''}`}
+        field="productRegistryRef" form={form} onChange={onChange} t={t} />
       <FieldSelect
         label={t('fields.applicationMethod')}
         field="applicationMethod"
@@ -107,11 +178,12 @@ function SprayingFields({ form, onChange, t, parcelId }: FormFieldsProps) {
           { value: 'drip', label: t('fields.drip') },
         ]}
       />
+      <SprayLegalFields operationType="spraying" form={form} onChange={onChange} t={t} standing={standing} missing={missing} />
     </div>
   );
 }
 
-function FormFields({ operationType, form, onChange, t, parcelId }: FormFieldsProps) {
+function FormFields({ operationType, form, onChange, t, parcelId, standing, missing }: FormFieldsProps) {
   switch (operationType) {
     case 'sowing':
       return (
@@ -183,6 +255,8 @@ function FormFields({ operationType, form, onChange, t, parcelId }: FormFieldsPr
           onChange={onChange}
           t={t}
           parcelId={parcelId}
+          standing={standing}
+          missing={missing}
         />
       );
     case 'tillage':
@@ -372,6 +446,26 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
   const showDuplicateBanner = needsDuplicateReview(
     status, dataSource, opType, operation['possibleDuplicateOf'], operation['duplicateReview'],
   );
+  const sprayEditable = opType === 'spraying' && canEdit;
+  const standing = useStandingCrops(sprayEditable ? operation.hasAgriParcel?.object : undefined, completedOn);
+  const sprayMissing = sprayEditable ? sprayingMissing(form, standing.data) : [];
+  // The moment "start" was pressed is offered as the start time; the user confirms or clears it.
+  const proposal = useRef<{ day: string; value: string } | null>(null);
+  useEffect(() => {
+    if (!sprayEditable || !standing.data) return;
+    const current = form.startTime as string | undefined;
+    if (proposal.current && proposal.current.day !== completedOn && current === proposal.current.value) {
+      proposal.current = null;
+      setForm((f: Record<string, unknown>) => ({ ...f, startTime: '' }));  // proposed for another day: never carried over
+      return;
+    }
+    if (current !== undefined) return;
+    const value = proposedStartTime(operation, standing.data.timeZone, completedOn);
+    if (value) {
+      proposal.current = { day: completedOn, value };
+      setForm((f: Record<string, unknown>) => ({ ...f, startTime: value }));
+    }
+  }, [sprayEditable, standing.data, completedOn]);  // eslint-disable-line react-hooks/exhaustive-deps
   const grade      = opType === 'fertilization' ? formatGrade(operation) : null;
   const nForm      = opType === 'fertilization' ? nitrogenFormOf(operation) : null;
 
@@ -379,6 +473,14 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
     let payload: Record<string, unknown> = form;
     if (opType === 'fertilization') {
       const prepared = prepareFertilizationBody(form);
+      if (!prepared.ok) {
+        setActionError(t(prepared.errorKey));
+        return;
+      }
+      payload = prepared.body;
+    }
+    if (opType === 'spraying') {
+      const prepared = prepareSprayingBody(form, standing.data);
       if (!prepared.ok) {
         setActionError(t(prepared.errorKey));
         return;
@@ -409,6 +511,8 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
         }
         const dateKey = typeof detail === 'object' ? dateErrorKey(detail?.code) : null;
         if (dateKey) throw new Error(t(dateKey));
+        const sprayKey = typeof detail === 'object' ? sprayErrorKey(detail?.code) : null;
+        if (sprayKey) throw new Error(t(sprayKey));
         if (typeof detail === 'object' && detail?.code === 'pesticide_not_authorized') {
           throw new Error(
             detail.detail ?? t('spraying.pesticideRejected', { defaultValue: 'Not authorized for this crop' }),
@@ -661,6 +765,8 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
               onChange={setForm}
               t={t}
               parcelId={operation.hasAgriParcel?.object}
+              standing={standing}
+              missing={sprayMissing}
             />
               ) : (
                 <>
@@ -848,10 +954,13 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
             >
               {t('cancel')}
             </button>
+            {sprayMissing.length > 0 && (
+              <span id="spray-missing" className="text-xs text-nkz-warning-strong">{t('sprayLegal.missing')}</span>
+            )}
             <button
               id="operation-complete-btn"
               onClick={() => handleComplete()}
-              disabled={saving}
+              disabled={saving || sprayMissing.length > 0}
               className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
             >
               {saving ? t('saving') : t('form.complete')}
