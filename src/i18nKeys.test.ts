@@ -44,3 +44,25 @@ describe('monitoring prompt strings', () => {
     });
   }
 });
+
+describe('spraying record strings', () => {
+  const en = keys((resources.en as Record<string, unknown>).recordSpray).sort();
+  it('en has the spraying record keys', () => expect(en.length).toBeGreaterThan(8));
+  for (const lang of ['es']) {
+    it(`${lang} has every spraying record key of en`, () => {
+      const res = (resources as Record<string, unknown>)[lang] as Record<string, unknown>;
+      expect(keys(res.recordSpray).sort()).toEqual(en);
+    });
+  }
+});
+
+describe('spraying summary strings', () => {
+  const en = keys((resources.en as Record<string, unknown>).spraySummary).sort();
+  it('en has the spraying summary keys', () => expect(en.length).toBe(8));
+  for (const lang of ['es']) {
+    it(`${lang} has every spraying summary key of en`, () => {
+      const res = (resources as Record<string, unknown>)[lang] as Record<string, unknown>;
+      expect(keys(res.spraySummary).sort()).toEqual(en);
+    });
+  }
+});

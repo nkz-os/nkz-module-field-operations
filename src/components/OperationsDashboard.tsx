@@ -5,6 +5,7 @@ import OperationCard, { Operation } from './OperationCard';
 import OperationsTable from './OperationsTable';
 import { normalizeOperation } from '../lib/normalizeOperation';
 import RecordOperationModal from './RecordOperationModal';
+import RecordSprayingModal from './RecordSprayingModal';
 import DeclarePlantationModal from './DeclarePlantationModal';
 import type { RecordKind } from '../lib/recordModel';
 
@@ -37,6 +38,7 @@ const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, onS
   const [viewMode, setViewMode]     = useState<'cards' | 'table'>('cards');
   const [recording, setRecording]   = useState<RecordKind | null>(null);
   const [declaring, setDeclaring]   = useState(false);
+  const [recordingSpray, setRecordingSpray] = useState(false);
   const [notice, setNotice]         = useState<string | null>(null);
 
   const fetchOperations = useCallback(async () => {
@@ -94,6 +96,13 @@ const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, onS
             {t('record.uproot')}
           </button>
           <button
+            id="field-ops-record-spraying"
+            onClick={() => { setNotice(null); setRecordingSpray(true); }}
+            className="text-xs font-medium rounded-md px-2 py-1 border border-nkz-accent-base text-nkz-accent-base"
+          >
+            {t('recordSpray.open')}
+          </button>
+          <button
             id="field-ops-declare-plantation"
             onClick={() => { setNotice(null); setDeclaring(true); }}
             className="text-xs font-medium rounded-md px-2 py-1 border border-nkz-accent-base text-nkz-accent-base"
@@ -128,6 +137,13 @@ const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, onS
           kind={recording}
           onClose={() => setRecording(null)}
           onRecorded={(message) => { setRecording(null); setNotice(message); void fetchOperations(); }}
+        />
+      )}
+
+      {recordingSpray && (
+        <RecordSprayingModal
+          onClose={() => setRecordingSpray(false)}
+          onRecorded={(message) => { setRecordingSpray(false); setNotice(message); setActiveTab('history'); void fetchOperations(); }}
         />
       )}
 

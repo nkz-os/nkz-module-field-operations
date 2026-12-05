@@ -30,3 +30,36 @@ describe('OperationDetail completion form', () => {
     expect(button(h)).toContain('disabled=""');
   });
 });
+
+describe('OperationDetail completed spraying', () => {
+  const done = (over: Record<string, unknown> = {}): Operation => ({
+    ...op('spraying'), status: { value: 'completed' }, workOrder: { value: 'REG-2026-12-04' },
+    productName: { value: 'Producto A' }, productRegistryRef: { value: 'ES-00001' }, productRate: { value: 1.5 },
+    productRateUnit: { value: 'L/ha' }, ...over,
+  } as unknown as Operation);
+  const page = (o: Operation) => renderToStaticMarkup(<OperationDetail operation={o} onClose={() => {}} onSaved={() => {}} />);
+
+  it('shows what was recorded, read-only, without the completion form', () => {
+    const h = page(done());
+    expect(h).toContain('id="spraying-summary"');
+    expect(h).toContain('Producto A');
+    expect(h).toContain('ES-00001');
+    expect(h).toContain('1.5 L/ha');
+    expect(h).not.toContain('sprayLegal.treatedAreaHa');
+  });
+  it('no summary for a planned spraying or another type', () => {
+    expect(page(done({ status: { value: 'planned' } }))).not.toContain('id="spraying-summary"');
+    expect(page({ ...done(), operationType: { value: 'tillage' } } as Operation)).not.toContain('id="spraying-summary"');
+  });
+});
+
+describe('storedDay', () => {
+  it("a record's own day, else the local day it ended", async () => {
+    const { storedDay } = await import('./OperationDetail');
+    expect(storedDay({ ...op('spraying'), workOrder: { value: 'REG-2026-11-30' },
+      endedAt: { value: '2026-11-30T12:00:00Z' }, startedAt: { value: '2026-12-01T09:00:00Z' } } as Operation)).toBe('2026-11-30');
+    expect(storedDay({ ...op('spraying'), workOrder: { value: 'REG-2025-03-02' } })).toBe('2025-03-02');
+    expect(storedDay({ ...op('spraying'), workOrder: { value: 'WO-1' },
+      endedAt: { value: '2026-06-01T10:00:00Z' } })).toBe('2026-06-01');
+  });
+});
