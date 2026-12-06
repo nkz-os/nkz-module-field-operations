@@ -19,10 +19,7 @@ from ..orion_ops import (
     start_operation, complete_operation,
     enrich_from_isobus, query_operations, extrapolate_to_full_parcel,
 )
-from ..services.pesticide_validation import (
-    enforce_spraying_validation,
-    validate_spraying_product,
-)
+from ..services.pesticide_validation import validate_spraying_product
 from ..fertilizer_composition import CompositionError, normalize_composition
 from ..services.record import CropNotStanding, treated_crop
 from ..services.record_types import RecordError, phenological_stage
@@ -64,13 +61,6 @@ def _day_of(prop) -> date | None:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
     except ValueError:
         return None
-
-
-def _pesticide_422(detail: str):
-    raise HTTPException(
-        status_code=422,
-        detail={"code": "pesticide_not_authorized", "detail": detail},
-    )
 
 
 def _composition_or_422(operation_type: str, body: dict, stored: dict | None = None) -> dict:
@@ -211,17 +201,6 @@ async def create_field_operation(request: Request, body: dict):
     body = _composition_or_422(body["operation_type"], body)
     _drop_server_terms(body, (TIME_SOURCE_ATTR,), tenant_id, "create")  # only a completion with a start time sets it
 
-    try:
-        enforce_spraying_validation(
-            tenant_id,
-            body["parcel_id"],
-            body["operation_type"],
-            body,
-            _get_user_id(request),
-        )
-    except ValueError as exc:
-        _pesticide_422(str(exc))
-
     entity = create_operation(
         tenant_id,
         parcel_id=body["parcel_id"],
@@ -254,13 +233,6 @@ async def create_work_order(request: Request, body: dict):
     _drop_server_terms(body, (TIME_SOURCE_ATTR,), tenant_id, "create")  # only a completion with a start time sets it
 
     try:
-        enforce_spraying_validation(
-            tenant_id,
-            body["parcel_id"],
-            body["operation_type"],
-            body,
-            _get_user_id(request),
-        )
         entity = create_external_work_order(
             tenant_id,
             parcel_id=body["parcel_id"],
@@ -276,10 +248,7 @@ async def create_work_order(request: Request, body: dict):
         )
         return entity
     except ValueError as e:
-        msg = str(e)
-        if "not authorized" in msg.lower():
-            _pesticide_422(msg)
-        raise HTTPException(400, msg)
+        raise HTTPException(400, str(e))
 
 
 @router.get("/operations/{operation_id}")
@@ -368,18 +337,6 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
             missing.remove(field)
     if missing:
         raise HTTPException(400, f"Cannot complete: missing required fields: {missing}")
-
-    merged = {
-        "productName": _prop_val(entity.get("productName")),
-        "productRate": _prop_val(entity.get("productRate")),
-        **body,
-    }
-    try:
-        enforce_spraying_validation(
-            tenant_id, parcel_ref, op_type, merged, _get_user_id(request),
-        )
-    except ValueError as exc:
-        _pesticide_422(str(exc))
 
     raw_attrs = None
     if spraying and parcel_ref and (chosen_crop not in (None, "") or not _has_crop_link(entity)):

@@ -272,8 +272,7 @@ def ops(monkeypatch):
     monkeypatch.setattr("app.api.operations.get_entity", get_entity)
     monkeypatch.setattr("app.api.operations.load_crop_data", load)
     monkeypatch.setattr("app.api.operations.OrionClient", _Client)
-    with patch("app.api.operations.enforce_spraying_validation"), \
-            patch("app.api.operations.complete_operation", return_value={}) as done:
+    with patch("app.api.operations.complete_operation", return_value={}) as done:
         state["complete"] = done
         yield state
 
@@ -492,8 +491,7 @@ def test_non_spraying_completion_drops_time_source(wire):
 def test_creating_an_operation_drops_time_source(path):
     body = {"parcel_id": P, "operation_type": "spraying", "work_order": "WO-1", "operator": "op",
             "productName": "X", "timeSource": "user", NS + "timeSource": "user"}
-    with patch("app.api.operations.enforce_spraying_validation"), \
-            patch("app.api.operations.create_operation", return_value={"id": OP_ID}) as create, \
+    with patch("app.api.operations.create_operation", return_value={"id": OP_ID}) as create, \
             patch("app.api.operations.create_external_work_order", return_value={"id": OP_ID}) as external:
         r = TestClient(app).post(path, headers=OPS_H, json=body)
     assert r.status_code == 200, r.text
