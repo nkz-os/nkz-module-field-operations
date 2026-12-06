@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@nekazari/sdk', () => ({ i18n: null }));
 import { resources } from '../i18n';
-import { SIEX_REFUSALS, siexRefusalKey } from './siexRefusal';
+import { SIEX_REFUSALS, siexRefusalKey, siexRegisterUrl } from './siexRefusal';
 
 describe('siexRefusalKey', () => {
   it('maps a known CUE refusal to its key', () => {
@@ -28,4 +28,11 @@ describe('siex refusal strings', () => {
       for (const code of [...SIEX_REFUSALS, 'generic', 'forbidden']) expect(typeof refused?.[code]).toBe('string');
     });
   }
+});
+
+describe('siexRegisterUrl', () => {
+  it('is the cue bridge route of the backend, with the operation id encoded', () => {
+    expect(siexRegisterUrl('https://api.example/api/field-operations', 'urn:ngsi-ld:AgriParcelOperation:acme:o1'))
+      .toBe('https://api.example/api/field-operations/cue/operations/urn%3Angsi-ld%3AAgriParcelOperation%3Aacme%3Ao1/registrar-siex');
+  });
 });
