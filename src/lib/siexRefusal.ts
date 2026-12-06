@@ -24,3 +24,8 @@ export function siexRefusalKey(body: unknown, status?: number): string {
   }
   return 'siex.refused.generic';
 }
+
+/** The web route that registers an operation in CUE; the backend serves it under its cue bridge (`/cue`). */
+export function siexRegisterUrl(apiBase: string, operationId: string): string {
+  return `${apiBase}/cue/operations/${encodeURIComponent(operationId)}/registrar-siex`;
+}

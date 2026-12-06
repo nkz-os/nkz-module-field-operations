@@ -11,7 +11,7 @@ import {
 } from '../lib/fertilizerComposition';
 import { buildCompleteBody, dateErrorKey, localDay } from '../lib/completeBody';
 import { canCorrectSensorOperation, SENSOR_OPERATION_MANAGER_ROLES } from '../lib/sensorOperation';
-import { siexRefusalKey } from '../lib/siexRefusal';
+import { siexRefusalKey, siexRegisterUrl } from '../lib/siexRefusal';
 import {
   chosenCrop, prepareSprayingBody, proposedStartTime, sprayErrorKey, sprayingMissing,
   type SprayRequired, type StandingCrops,
@@ -662,10 +662,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
     setSiexSaving(true);
     setActionError(null);
     try {
-      const resp = await fetch(
-        `${API_BASE}/operations/${encodeURIComponent(operation.id)}/registrar-siex`,
-        { method: 'POST', credentials: 'include' }
-      );
+      const resp = await fetch(siexRegisterUrl(API_BASE, operation.id), { method: 'POST', credentials: 'include' });
       if (!resp.ok) {
         // CUE's refusal comes back in `detail`; anything else is the generic message.
         const body = await resp.json().catch(() => null);
