@@ -48,9 +48,8 @@ def test_create_rejects_bad_composition_with_422(mock_create):
     mock_create.assert_not_called()
 
 
-@patch("app.api.operations.enforce_spraying_validation")
 @patch("app.api.operations.create_external_work_order")
-def test_work_order_normalizes_composition(mock_wo, _validation):
+def test_work_order_normalizes_composition(mock_wo):
     mock_wo.return_value = {"id": OP_ID}
     resp = client.post(f"{BASE}/work-orders", headers=HEADERS,
                        json=_create_body(work_order="EXT-1", potassiumOxideContent=60))
@@ -58,9 +57,8 @@ def test_work_order_normalizes_composition(mock_wo, _validation):
     assert mock_wo.call_args.kwargs["potassiumOxideContent"] == {"value": 60.0, "unitCode": "P1"}
 
 
-@patch("app.api.operations.enforce_spraying_validation")
 @patch("app.api.operations.create_external_work_order")
-def test_work_order_rejects_composition_on_sowing(mock_wo, _validation):
+def test_work_order_rejects_composition_on_sowing(mock_wo):
     resp = client.post(f"{BASE}/work-orders", headers=HEADERS,
                        json=_create_body(operation_type="sowing", work_order="EXT-2", nitrogenContent=10))
     assert resp.status_code == 422
@@ -68,10 +66,9 @@ def test_work_order_rejects_composition_on_sowing(mock_wo, _validation):
     mock_wo.assert_not_called()
 
 
-@patch("app.api.operations.enforce_spraying_validation")
 @patch("app.api.operations.complete_operation")
 @patch("app.api.operations.get_entity")
-def test_complete_writes_normalized_contents(mock_get, mock_complete, _validation):
+def test_complete_writes_normalized_contents(mock_get, mock_complete):
     mock_get.return_value = _entity(fertilizerType="NPK", fertilizerRate=300)
     mock_complete.return_value = {}
     resp = client.post(f"{BASE}/operations/{OP_ID}/complete", headers=HEADERS,
@@ -82,10 +79,9 @@ def test_complete_writes_normalized_contents(mock_get, mock_complete, _validatio
     }
 
 
-@patch("app.api.operations.enforce_spraying_validation")
 @patch("app.api.operations.complete_operation")
 @patch("app.api.operations.get_entity")
-def test_complete_rejects_a_grade_over_100(mock_get, mock_complete, _validation):
+def test_complete_rejects_a_grade_over_100(mock_get, mock_complete):
     mock_get.return_value = _entity(fertilizerType="NPK", fertilizerRate=300)
     resp = client.post(f"{BASE}/operations/{OP_ID}/complete", headers=HEADERS,
                        json={"nitrogenContent": 46, "phosphorusPentoxideContent": 46, "potassiumOxideContent": 46})
@@ -94,10 +90,9 @@ def test_complete_rejects_a_grade_over_100(mock_get, mock_complete, _validation)
     mock_complete.assert_not_called()
 
 
-@patch("app.api.operations.enforce_spraying_validation")
 @patch("app.api.operations.complete_operation")
 @patch("app.api.operations.get_entity")
-def test_complete_of_a_sowing_is_unchanged(mock_get, mock_complete, _validation):
+def test_complete_of_a_sowing_is_unchanged(mock_get, mock_complete):
     mock_get.return_value = _entity("sowing", cropType="wheat", variety="x", seedingRate=180)
     mock_complete.return_value = {}
     body = {"irrigationRegime": "rainfed"}
@@ -106,10 +101,9 @@ def test_complete_of_a_sowing_is_unchanged(mock_get, mock_complete, _validation)
     assert mock_complete.call_args.kwargs["extra_attrs"] == body
 
 
-@patch("app.api.operations.enforce_spraying_validation")
 @patch("app.api.operations.complete_operation")
 @patch("app.api.operations.get_entity")
-def test_complete_rejects_a_grade_over_100_against_stored_contents(mock_get, mock_complete, _validation):
+def test_complete_rejects_a_grade_over_100_against_stored_contents(mock_get, mock_complete):
     mock_get.return_value = _entity(fertilizerType="NPK", fertilizerRate=300, nitrogenContent=46)
     resp = client.post(f"{BASE}/operations/{OP_ID}/complete", headers=HEADERS,
                        json={"phosphorusPentoxideContent": 46, "potassiumOxideContent": 46})
@@ -136,8 +130,10 @@ def _complete_env(monkeypatch, entity, today=_dt.date(2026, 10, 25)):
     monkeypatch.setattr(_ops_route, "get_entity",
                         lambda tenant, eid: entity if eid == OP_ID else parcel)
     monkeypatch.setattr(_ops_route, "_today", lambda p: today, raising=False)
-    monkeypatch.setattr(_ops_route, "enforce_spraying_validation",
-                        lambda *a, **k: calls.setdefault("validation", a))
+    async def spray_crop(tenant, parcel_ref, *a, **k):
+        calls.setdefault("spray_crop", parcel_ref)
+        return None
+    monkeypatch.setattr(_ops_route, "_spray_crop", spray_crop)
     monkeypatch.setattr(_ops_route, "complete_operation",
                         lambda *a, **k: calls.setdefault("complete", (a, k)) and {})
     return calls
@@ -147,14 +143,14 @@ def test_complete_reads_the_parcel_link_under_refagriparcel(monkeypatch):
     calls = _complete_env(monkeypatch, _spray_entity("refAgriParcel"))
     resp = client.post(f"{BASE}/operations/{OP_ID}/complete", headers=HEADERS, json={})
     assert resp.status_code == 200, resp.text
-    assert calls["validation"][1] == PARCEL
+    assert calls["spray_crop"] == PARCEL
 
 
 def test_complete_reads_the_parcel_link_under_hasagriparcel(monkeypatch):
     calls = _complete_env(monkeypatch, _spray_entity("hasAgriParcel"))
     resp = client.post(f"{BASE}/operations/{OP_ID}/complete", headers=HEADERS, json={})
     assert resp.status_code == 200, resp.text
-    assert calls["validation"][1] == PARCEL
+    assert calls["spray_crop"] == PARCEL
 
 
 def _post_complete(body):

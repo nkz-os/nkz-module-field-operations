@@ -1,13 +1,11 @@
 """Tests for spraying pesticide validation (P1)."""
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.pesticide_validation import (
     PesticideValidationResult,
-    enforce_spraying_validation,
     validate_spraying_product,
 )
 
@@ -57,53 +55,9 @@ class TestValidateSprayingProduct:
             assert result.status == "unknown_substance"
 
 
-class TestEnforceSprayingValidation:
-    def test_non_spraying_skipped(self):
-        assert enforce_spraying_validation("t1", "p1", "sowing", {}) is None
-
-    def test_raises_on_reject(self):
-        with patch(
-            "app.services.pesticide_validation.validate_spraying_product",
-            return_value=PesticideValidationResult(
-                status="not_authorized",
-                detail="rejected",
-                crop_eppo="TRZAX",
-                product_name="Bad",
-            ),
-        ):
-            with pytest.raises(ValueError, match="rejected"):
-                enforce_spraying_validation(
-                    "t1", "p1", "spraying", {"productName": "Bad"},
-                )
-
-
 class TestOperationsApiPesticide:
-    def test_create_spraying_rejected_returns_422(self):
-        with patch(
-            "app.api.operations.enforce_spraying_validation",
-            side_effect=ValueError("not authorized for crop"),
-        ):
-            resp = client.post(
-                "/api/field-operations/operations",
-                json={
-                    "parcel_id": "urn:ngsi-ld:AgriParcel:t:p1",
-                    "operation_type": "spraying",
-                    "work_order": "WO-1",
-                    "operator": "op@example.com",
-                    "productName": "Glyphosate",
-                },
-                headers={"X-User-ID": "u1", "X-Tenant-ID": "test-tenant"},
-            )
-            assert resp.status_code == 422
-            data = resp.json()["detail"]
-            assert data["code"] == "pesticide_not_authorized"
-
-    def test_create_spraying_authorized(self):
-        with patch("app.api.operations.enforce_spraying_validation") as mock_val, \
-             patch("app.api.operations.create_operation") as mock_create:
-            mock_val.return_value = PesticideValidationResult(
-                status="authorized", detail="ok",
-            )
+    def test_create_spraying(self):
+        with patch("app.api.operations.create_operation") as mock_create:
             mock_create.return_value = {"id": "urn:ngsi-ld:AgriParcelOperation:t:abc"}
 
             resp = client.post(

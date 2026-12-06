@@ -41,7 +41,6 @@ def test_complete_sowing_with_method_passes_it_through():
               "cropType": {"value": "wheat"}, "variety": {"value": "v"}, "seedingRate": {"value": 180},
               "hasAgriParcel": {"object": "urn:p"}}
     with patch("app.api.operations._get_or_404", return_value=entity), \
-         patch("app.api.operations.enforce_spraying_validation"), \
          patch("app.api.operations.complete_operation", return_value={}) as complete:
         r = client.post("/api/field-operations/operations/op1/complete",
                         json={"sowingMethod": "direct"}, headers=H)

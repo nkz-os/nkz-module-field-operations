@@ -186,24 +186,3 @@ def validate_spraying_product(
         crop_eppo=crop_eppo,
         product_name=product,
     )
-
-
-def enforce_spraying_validation(
-    tenant_id: str,
-    parcel_id: str,
-    operation_type: str,
-    body: dict,
-    user_id: str = "",
-) -> Optional[PesticideValidationResult]:
-    """Return validation result; raises ValueError with code for 422 on reject."""
-    if operation_type != "spraying":
-        return None
-
-    product_name = body.get("productName") or body.get("product_name")
-    if not product_name:
-        return None
-
-    result = validate_spraying_product(tenant_id, parcel_id, str(product_name), user_id)
-    if result.status == "not_authorized":
-        raise ValueError(result.detail)
-    return result
