@@ -1,9 +1,14 @@
 """Bridge to nkz-module-cue for SIEX product validation and registration."""
 import logging
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 import httpx
 
 from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET
+from ..orion_ops import get_entity
+from ..services.cue_client import list_products
+from ..services.pesticide_validation import crop_identity
 from ..services.spray_time import SprayTimeError, is_user_time, operation_day, parcel_zone
 
 logger = logging.getLogger(__name__)
@@ -29,22 +34,61 @@ def _get_roles(request: Request) -> list:
 
 
 @router.get("/productos-autorizados")
-async def list_authorized_products(
+def list_authorized_products(
     request: Request,
     cultivo: str = Query(None),
     tipo: str = Query("fitosanitario"),
+    q: str = Query(None),
+    crop_id: str = Query(None),
+    limit: Optional[int] = Query(None, ge=1, le=200),
 ):
+    """Products of the catalogue; for phytosanitary products, searchable and limited to the chosen crop.
+
+    Plain ``def``: reading the crop is a blocking broker call, so it runs in the thread pool.
+    """
     tenant_id = _get_tenant(request)
-    endpoint = f"{_CUE}/productos-ropo" if tipo == "fitosanitario" else f"{_CUE}/productos-fertilizantes"
-    params = {}
+    if tipo != "fitosanitario":
+        return _get_fertilizers(tenant_id, cultivo)
+
+    params: dict = {}
     if cultivo:
         params["cultivo"] = cultivo
+    if q and q.strip():
+        params["q"] = q.strip()
+    if limit is not None:
+        params["limit"] = limit
+    crop_ref = (crop_id or "").strip()
+    if crop_ref:
+        # The chosen crop narrows the list as the record will be judged: its EPPO code first, else its name.
+        try:
+            crop = get_entity(tenant_id, crop_ref)
+        except Exception as exc:  # noqa: BLE001 — reported as a failed list, never as "no product"
+            logger.warning("productos-autorizados: crop unreadable tenant=%s crop=%s: %s", tenant_id, crop_ref, exc)
+            raise HTTPException(502, "Crop unreadable") from exc
+        eppo, name = crop_identity(crop) if crop else (None, None)
+        if not eppo and not name:
+            # Never an unfiltered list for a crop that cannot be matched: it would offer products of other crops.
+            logger.info("productos-autorizados: crop without EPPO code or name tenant=%s crop=%s", tenant_id, crop_ref)
+            return []
+        params.pop("cultivo", None)
+        if eppo:
+            params["cultivo_eppo"] = eppo
+        if name:
+            params["cultivo"] = name
+    try:
+        return list_products(params, tenant_id)
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("productos-autorizados: CUE list unavailable tenant=%s: %s", tenant_id, exc)
+        raise HTTPException(502, "CUE product list unavailable") from exc
 
-    async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.get(endpoint, params=params, headers=_cue_headers(tenant_id))
-        if resp.status_code != 200:
-            raise HTTPException(502, f"CUE service returned {resp.status_code}")
-        return resp.json()
+
+def _get_fertilizers(tenant_id: str, cultivo: Optional[str]):
+    params = {"cultivo": cultivo} if cultivo else {}
+    with httpx.Client(timeout=10) as client:
+        resp = client.get(f"{_CUE}/productos-fertilizantes", params=params, headers=_cue_headers(tenant_id))
+    if resp.status_code != 200:
+        raise HTTPException(502, f"CUE service returned {resp.status_code}")
+    return resp.json()
 
 
 @router.get("/productos-autorizados/{registry_ref}")

@@ -18,3 +18,19 @@ def evaluate_treatment(params: dict, tenant_id: str) -> dict:
         resp = client.get(url, params=params, headers=headers)
         resp.raise_for_status()
         return resp.json()
+
+
+def list_products(params: dict, tenant_id: str) -> list:
+    """Authorised products of the catalogue (GET /productos-ropo), filtered by ``params``.
+
+    Raises httpx.HTTPError on a failed call and ValueError on a body that is not a JSON list.
+    """
+    url = f"{CUE_API_URL.rstrip('/')}/api/modules/cue/productos-ropo"
+    headers = {"X-Tenant-ID": tenant_id, "X-Internal-Service-Secret": INTERNAL_SERVICE_SECRET}
+    with httpx.Client(timeout=8.0) as client:
+        resp = client.get(url, params=params, headers=headers)
+        resp.raise_for_status()
+        body = resp.json()
+    if not isinstance(body, list):
+        raise ValueError("CUE product list is not a list")
+    return body
