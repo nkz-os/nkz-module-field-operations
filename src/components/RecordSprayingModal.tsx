@@ -10,6 +10,7 @@ import { useStandingCrops, type StandingCropsState } from '../hooks/useStandingC
 import { usePesticideValidation, type PesticideValidationState } from '../hooks/usePesticideValidation';
 import PesticideValidationBadge from './PesticideValidationBadge';
 import { SprayLegalFields } from './OperationDetail';
+import { chosenCrop } from '../lib/sprayingForm';
 import { localToday } from './RecordOperationModal';
 
 const API_BASE = `${API_ORIGIN}/api/field-operations`;
@@ -147,7 +148,11 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
   // One id per treatment: a retry after a lost answer finds the same record instead of a second one.
   const clientId = useRef<string>(newClientId());
   const standing = useStandingCrops(form.parcelId || undefined, form.date);
-  const validation = usePesticideValidation(form.parcelId || undefined, form.productName);
+  const validation = usePesticideValidation({
+    parcelId: form.parcelId || undefined, productName: form.productName, registryRef: form.productRegistryRef,
+    cropId: chosenCrop(form as unknown as Record<string, unknown>, standing.data) || undefined, date: form.date,
+    dose: form.productRate, unit: form.productRateUnit, target: form.target,
+  });
 
   const load = useCallback(async () => {
     setLoading(true);

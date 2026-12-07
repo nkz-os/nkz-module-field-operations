@@ -191,8 +191,12 @@ function FieldSelect({
 }
 
 function SprayingFields({ form, onChange, t, parcelId, standing, missing = [] }: FormFieldsProps) {
-  const productName = (form.productName as string) ?? '';
-  const validation = usePesticideValidation(parcelId, productName);
+  const text = (k: string) => (typeof form[k] === 'string' || typeof form[k] === 'number' ? String(form[k]) : '');
+  const validation = usePesticideValidation({
+    parcelId, productName: text('productName'), registryRef: text('productRegistryRef'),
+    cropId: chosenCrop(form, standing?.data ?? null) || undefined, date: standing?.data?.date,
+    dose: text('productRate'), unit: text('productRateUnit'), target: text('target'),
+  });
 
   return (
     <div className="grid grid-cols-1 gap-3">
@@ -550,11 +554,6 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
         if (dateKey) throw new Error(t(dateKey));
         const sprayKey = typeof detail === 'object' ? sprayErrorKey(detail?.code) : null;
         if (sprayKey) throw new Error(t(sprayKey));
-        if (typeof detail === 'object' && detail?.code === 'pesticide_not_authorized') {
-          throw new Error(
-            detail.detail ?? t('spraying.pesticideRejected', { defaultValue: 'Not authorized for this crop' }),
-          );
-        }
         throw new Error(
           typeof detail === 'string' ? detail : (detail?.detail ?? `HTTP ${resp.status}`),
         );

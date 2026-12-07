@@ -1,0 +1,88 @@
+/** The spraying pre-check: what the badge asks the backend and how it reads CUE's verdict (pure helpers). */
+
+export type PesticideValidationStatus =
+  | 'idle'
+  | 'loading'
+  | 'authorized'
+  | 'not_authorized'
+  | 'unverified'
+  | 'needs_registry'
+  | 'skipped';
+
+export interface VerdictReason {
+  rule: string;
+  [k: string]: unknown;
+}
+
+export interface PesticideValidationState {
+  status: PesticideValidationStatus;
+  detail: string;
+  cropEppo?: string;
+  causa?: string | null;
+  motivos?: VerdictReason[];
+  catalogueVersion?: string | null;
+}
+
+/** What the record will carry: the same inputs CUE judges later. */
+export interface PesticideCheckInput {
+  parcelId?: string;
+  productName: string;
+  registryRef: string;
+  cropId?: string;
+  date?: string;
+  dose?: string | number | null;
+  unit?: string;
+  target?: string;
+}
+
+const STATUSES: PesticideValidationStatus[] = ['authorized', 'not_authorized', 'unverified', 'needs_registry', 'skipped'];
+
+/** Causes of an unverified verdict the badge names; any other reads as the generic one. */
+export const KNOWN_CAUSES = [
+  'catalogo_vacio', 'catalogo_posterior', 'registro_no_encontrado', 'periodo_gracia_uso', 'fecha_limite_venta_ausente',
+  'producto_suspendido', 'estado_desconocido', 'usos_no_cargados', 'cultivo_no_mapeado', 'cultivo_ambiguo', 'sin_plaga',
+  'plaga_no_mapeada', 'sin_dosis', 'unidad_no_comparable', 'dosis_maxima_desconocida', 'uso_ambiguo',
+  'plazo_no_interpretable', 'catalogue_unavailable', 'crop_unavailable',
+] as const;
+const KNOWN_RULES = ['producto_autorizado', 'producto_autorizado_cultivo', 'dosis_legal', 'plazo_seguridad'];
+
+function text(v: unknown): string {
+  return v === undefined || v === null ? '' : String(v).trim();
+}
+
+/** Query string of the pre-check, or null when there is nothing to ask yet (no parcel or no product). */
+export function checkParams(input: PesticideCheckInput): URLSearchParams | null {
+  const parcel = text(input.parcelId);
+  const product = text(input.productName);
+  const registry = text(input.registryRef);
+  if (!parcel || (!product && !registry)) return null;
+  const params = new URLSearchParams({ parcel_id: parcel, product_name: product, registry_ref: registry });
+  const optional: [string, unknown][] = [
+    ['crop_id', input.cropId], ['date', input.date], ['dose', input.dose], ['unit', input.unit], ['target', input.target],
+  ];
+  for (const [k, v] of optional) if (text(v)) params.set(k, text(v));
+  return params;
+}
+
+/** The badge state of a backend answer; anything unexpected is "could not verify", never red. */
+export function stateOf(body: unknown): PesticideValidationState {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const status = STATUSES.includes(b.status as PesticideValidationStatus)
+    ? (b.status as PesticideValidationStatus) : 'unverified';
+  return {
+    status,
+    detail: typeof b.detail === 'string' ? b.detail : '',
+    cropEppo: typeof b.crop_eppo === 'string' ? b.crop_eppo : undefined,
+    causa: typeof b.causa === 'string' ? b.causa : status === 'unverified' ? 'catalogue_unavailable' : null,
+    motivos: Array.isArray(b.motivos) ? (b.motivos as VerdictReason[]).filter((m) => m && typeof m.rule === 'string') : [],
+    catalogueVersion: typeof b.version_catalogo === 'string' ? b.version_catalogo : null,
+  };
+}
+
+export function causeKey(cause: string | null | undefined): string {
+  return (KNOWN_CAUSES as readonly string[]).includes(cause ?? '') ? `spraying.cause.${cause}` : 'spraying.cause.other';
+}
+
+export function ruleKey(rule: string): string {
+  return KNOWN_RULES.includes(rule) ? `spraying.rule.${rule}` : 'spraying.rule.other';
+}
