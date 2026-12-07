@@ -6,6 +6,7 @@ import PlanSummaryPanel from './PlanSummaryPanel';
 import { campaignOf, operationDay } from '../lib/planSummary';
 import PesticideValidationBadge from './PesticideValidationBadge';
 import { usePesticideValidation } from '../hooks/usePesticideValidation';
+import { storedSprayInputs } from '../lib/pesticideVerdict';
 import {
   NITROGEN_FORMS, formatGrade, nitrogenFormOf, prepareFertilizationBody,
 } from '../lib/fertilizerComposition';
@@ -42,6 +43,9 @@ interface FormFieldsProps {
   /** Spraying only: crops standing on the completion day and the parcel time zone. */
   standing?: StandingCropsState;
   missing?: SprayRequired[];
+  /** Spraying only: the completion day and the values already stored on the operation. */
+  day?: string;
+  stored?: ReturnType<typeof storedSprayInputs>;
 }
 
 const INPUT_CLASS = 'mt-0.5 block w-full rounded-md border border-nkz-border bg-nkz-bg px-2 py-1.5 text-sm text-nkz-text-primary focus:outline-none focus:ring-1 focus:ring-nkz-accent-base disabled:opacity-50';
@@ -190,9 +194,19 @@ function FieldSelect({
   );
 }
 
-function SprayingFields({ form, onChange, t, parcelId, standing, missing = [] }: FormFieldsProps) {
-  const productName = (form.productName as string) ?? '';
-  const validation = usePesticideValidation(parcelId, productName);
+function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], day, stored }: FormFieldsProps) {
+  // What the record will carry: the value typed here, else the one stored on the operation.
+  const value = (k: keyof NonNullable<FormFieldsProps['stored']>) => {
+    const typed = form[k];
+    const own = typeof typed === 'string' || typeof typed === 'number' ? String(typed).trim() : '';
+    return own || stored?.[k] || '';
+  };
+  const validation = usePesticideValidation({
+    parcelId, productName: value('productName'), registryRef: value('productRegistryRef'),
+    cropId: chosenCrop(form, standing?.data ?? null) || undefined, date: day,
+    dose: value('productRate'), unit: value('productRateUnit') || 'L/ha', target: value('target'),
+    ready: !standing?.loading,
+  });
 
   return (
     <div className="grid grid-cols-1 gap-3">
@@ -217,7 +231,7 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [] }:
   );
 }
 
-function FormFields({ operationType, form, onChange, t, parcelId, standing, missing }: FormFieldsProps) {
+function FormFields({ operationType, form, onChange, t, parcelId, standing, missing, day, stored }: FormFieldsProps) {
   switch (operationType) {
     case 'sowing':
       return (
@@ -291,6 +305,8 @@ function FormFields({ operationType, form, onChange, t, parcelId, standing, miss
           parcelId={parcelId}
           standing={standing}
           missing={missing}
+          day={day}
+          stored={stored}
         />
       );
     case 'tillage':
@@ -550,11 +566,6 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
         if (dateKey) throw new Error(t(dateKey));
         const sprayKey = typeof detail === 'object' ? sprayErrorKey(detail?.code) : null;
         if (sprayKey) throw new Error(t(sprayKey));
-        if (typeof detail === 'object' && detail?.code === 'pesticide_not_authorized') {
-          throw new Error(
-            detail.detail ?? t('spraying.pesticideRejected', { defaultValue: 'Not authorized for this crop' }),
-          );
-        }
         throw new Error(
           typeof detail === 'string' ? detail : (detail?.detail ?? `HTTP ${resp.status}`),
         );
@@ -801,6 +812,8 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation, onClose, o
               parcelId={operation.hasAgriParcel?.object}
               standing={standing}
               missing={sprayMissing}
+              day={completedOn}
+              stored={storedSprayInputs(operation as unknown as Record<string, unknown>)}
             />
               ) : (
                 <>

@@ -169,15 +169,25 @@ async def list_operations(
 
 
 @router.get("/validate-pesticide")
-async def validate_pesticide(
+def validate_pesticide(
     request: Request,
     parcel_id: str = Query(...),
-    product_name: str = Query(...),
+    product_name: str = Query(""),
+    registry_ref: str = Query(""),
+    crop_id: str = Query(""),
+    on: str | None = Query(None, alias="date"),
+    dose: str | None = Query(None),
+    unit: str | None = Query(None),
+    target: str | None = Query(None),
 ):
-    """Pre-check spraying product authorization (for UI badges in P2)."""
+    """Pre-check of a spraying: CUE's verdict against the official catalogue (informative only).
+
+    A plain def: the broker read and the CUE call are blocking, so FastAPI runs it in its thread pool.
+    """
     tenant_id = _get_tenant(request)
     result = validate_spraying_product(
-        tenant_id, parcel_id, product_name, _get_user_id(request),
+        tenant_id, parcel_id, product_name, registry_ref=registry_ref, crop_id=crop_id,
+        day=on, dose=dose, unit=unit, target=target,
     )
     return {
         "status": result.status,
@@ -185,6 +195,10 @@ async def validate_pesticide(
         "crop_eppo": result.crop_eppo,
         "product_name": result.product_name,
         "authorized": result.status == "authorized",
+        "causa": result.causa,
+        "motivos": result.motivos,
+        "avisos": result.avisos,
+        "version_catalogo": result.version_catalogo,
     }
 
 
