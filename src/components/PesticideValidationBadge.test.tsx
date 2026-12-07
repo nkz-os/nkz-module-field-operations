@@ -27,6 +27,11 @@ describe('PesticideValidationBadge', () => {
     expect(h).not.toContain('bg-nkz-danger-soft');
     expect(h).not.toContain('bg-nkz-warning-soft');
   });
+  it('valid shows the safety interval still to keep', () => {
+    const h = badge({ status: 'authorized', detail: '', interval: { days: 21, harvestFrom: '2026-12-26' } });
+    expect(h).toContain('spraying.intervalPending');
+    expect(badge({ status: 'authorized', detail: '' })).not.toContain('spraying.intervalPending');
+  });
   it('valid is green, and idle renders nothing', () => {
     expect(badge({ status: 'authorized', detail: '' })).toContain('bg-nkz-success-soft');
     expect(badge({ status: 'idle', detail: '' })).toBe('');

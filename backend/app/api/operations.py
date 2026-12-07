@@ -169,7 +169,7 @@ async def list_operations(
 
 
 @router.get("/validate-pesticide")
-async def validate_pesticide(
+def validate_pesticide(
     request: Request,
     parcel_id: str = Query(...),
     product_name: str = Query(""),
@@ -180,7 +180,10 @@ async def validate_pesticide(
     unit: str | None = Query(None),
     target: str | None = Query(None),
 ):
-    """Pre-check of a spraying: CUE's verdict against the official catalogue (informative only)."""
+    """Pre-check of a spraying: CUE's verdict against the official catalogue (informative only).
+
+    A plain def: the broker read and the CUE call are blocking, so FastAPI runs it in its thread pool.
+    """
     tenant_id = _get_tenant(request)
     result = validate_spraying_product(
         tenant_id, parcel_id, product_name, registry_ref=registry_ref, crop_id=crop_id,

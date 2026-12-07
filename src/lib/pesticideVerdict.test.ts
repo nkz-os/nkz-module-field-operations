@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@nekazari/sdk', () => ({ i18n: null }));
-import { KNOWN_CAUSES, causeKey, checkParams, ruleKey, stateOf } from './pesticideVerdict';
+import { KNOWN_CAUSES, causeKey, checkParams, ruleKey, stateOf, storedSprayInputs } from './pesticideVerdict';
 import { resources } from '../i18n';
 
 const P = 'urn:ngsi-ld:AgriParcel:acme:p1';
@@ -10,7 +10,14 @@ describe('checkParams', () => {
     const q = checkParams({ parcelId: P, productName: ' Producto A ', registryRef: 'ES-00001',
       cropId: 'urn:ngsi-ld:AgriCrop:acme:c1', date: '2026-12-05', dose: '1,5', unit: 'L/ha', target: 'Pulgón' });
     expect(Object.fromEntries(q!)).toEqual({ parcel_id: P, product_name: 'Producto A', registry_ref: 'ES-00001',
-      crop_id: 'urn:ngsi-ld:AgriCrop:acme:c1', date: '2026-12-05', dose: '1,5', unit: 'L/ha', target: 'Pulgón' });
+      crop_id: 'urn:ngsi-ld:AgriCrop:acme:c1', date: '2026-12-05', dose: '1.5', unit: 'L/ha', target: 'Pulgón' });
+  });
+  it('sends the dose with a decimal point, as the record stores it', () => {
+    expect(checkParams({ parcelId: P, productName: 'A', registryRef: 'ES-1', dose: '3,5' })!.get('dose')).toBe('3.5');
+  });
+  it('asks nothing while the inputs are loading', () => {
+    expect(checkParams({ parcelId: P, productName: 'A', registryRef: 'ES-1', ready: false })).toBeNull();
+    expect(checkParams({ parcelId: P, productName: 'A', registryRef: 'ES-1', ready: true })).not.toBeNull();
   });
   it('leaves out empty optional fields', () => {
     const q = checkParams({ parcelId: P, productName: 'A', registryRef: '', dose: '', target: '  ' });
@@ -35,6 +42,16 @@ describe('stateOf', () => {
     'anything unexpected is unverified, never red: %j', (body) => {
       expect(stateOf(body)).toMatchObject({ status: 'unverified', causa: 'catalogue_unavailable' });
     });
+  it('reads the pending safety interval', () => {
+    expect(stateOf({ status: 'authorized', avisos: [{ rule: 'plazo_seguridad_pendiente', plazo_dias: 21,
+      cosecha_no_antes_de: '2026-12-26' }] }).interval).toEqual({ days: 21, harvestFrom: '2026-12-26' });
+    expect(stateOf({ status: 'authorized', avisos: [{ rule: 'plazo_seguridad_texto' }] }).interval).toBeNull();
+  });
+  it('the completion falls back to the values stored on the operation', () => {
+    expect(storedSprayInputs({ target: { type: 'Property', value: 'Pulgón' }, productRate: { value: 2 },
+      productRateUnit: 'kg/ha' })).toEqual({ productName: '', productRegistryRef: '', productRate: '2',
+      productRateUnit: 'kg/ha', target: 'Pulgón' });
+  });
   it('keeps the cause of an unverified verdict', () => {
     expect(stateOf({ status: 'unverified', causa: 'sin_dosis' }).causa).toBe('sin_dosis');
   });
@@ -47,7 +64,7 @@ describe('strings', () => {
     for (const r of ['producto_autorizado', 'producto_autorizado_cultivo', 'dosis_legal', 'plazo_seguridad', 'other']) {
       expect(typeof sp(lang).rule[r]).toBe('string');
     }
-    for (const k of ['pesticideNeedsRegistry', 'catalogueSource']) expect(typeof sp(lang)[k]).toBe('string');
+    for (const k of ['pesticideNeedsRegistry', 'catalogueSource', 'intervalPending']) expect(typeof sp(lang)[k]).toBe('string');
   });
   it('unknown causes and rules fall back to the generic text', () => {
     expect(causeKey('sin_dosis')).toBe('spraying.cause.sin_dosis');

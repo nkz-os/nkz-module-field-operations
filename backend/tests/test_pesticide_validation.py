@@ -26,6 +26,7 @@ def _entities(parcel=None, crops=None):
 
 def _check(verdict=VERDICT, side_effect=None, parcel=None, crops=None, **kw):
     kw.setdefault("registry_ref", "ES-00001")
+    kw.setdefault("crop_id", CROP)
     with patch.object(pv, "get_entity", side_effect=_entities(parcel, crops)), \
          patch.object(pv, "evaluate_treatment", return_value=verdict, side_effect=side_effect) as ev:
         return pv.validate_spraying_product("acme", PARCEL, "Producto A", **kw), ev
@@ -49,7 +50,7 @@ class TestVerdictMapping:
         res, _ = _check(side_effect=failure)
         assert (res.status, res.causa) == ("unverified", "catalogue_unavailable")
 
-    @pytest.mark.parametrize("body", [{}, {"estado": "otra"}, ["x"], None])
+    @pytest.mark.parametrize("body", [{}, {"estado": "otra"}, {"estado": ["valido"]}, ["x"], None])
     def test_a_body_without_a_known_state_is_unverified(self, body):
         res, _ = _check(body)
         assert res.status == "unverified"
@@ -71,21 +72,24 @@ class TestInputs:
         _, ev = _check()
         assert "dosis" not in ev.call_args.args[0]
 
-    def test_the_form_crop_wins_over_the_parcel_crop(self):
+    def test_the_form_crop_is_judged(self):
         barley = {"id": "urn:ngsi-ld:AgriCrop:acme:c2", "species": {"type": "Property", "value": "HORVX"}}
         _, ev = _check(crops=[WHEAT, barley], crop_id=barley["id"])
         assert ev.call_args.args[0]["cultivo_eppo"] == "HORVX"
-        # Control: without a crop in the form, the parcel's.
-        _, ev = _check(crops=[WHEAT, barley])
-        assert ev.call_args.args[0]["cultivo_eppo"] == "TRZAX"
 
-    def test_no_crop_skips(self):
-        res, ev = _check(parcel={"id": PARCEL})
+    def test_without_a_chosen_crop_the_parcel_crop_is_never_used(self):
+        # The record judges the operation's own crop; the parcel's current one may be another.
+        with patch.object(pv, "get_entity") as ge, patch.object(pv, "evaluate_treatment") as ev:
+            res = pv.validate_spraying_product("acme", PARCEL, "Producto A", registry_ref="ES-1", crop_id="")
+        assert res.status == "skipped" and not ge.called and not ev.called
+
+    def test_a_crop_that_does_not_exist_skips(self):
+        res, ev = _check(crop_id="urn:ngsi-ld:AgriCrop:acme:gone")
         assert res.status == "skipped" and not ev.called
 
     def test_unreadable_crop_is_unverified(self):
         with patch.object(pv, "get_entity", side_effect=RuntimeError("Orion-LD get failed (500)")):
-            res = pv.validate_spraying_product("acme", PARCEL, "Producto A", registry_ref="ES-1")
+            res = pv.validate_spraying_product("acme", PARCEL, "Producto A", registry_ref="ES-1", crop_id=CROP)
         assert (res.status, res.causa) == ("unverified", "crop_unavailable")
 
 
@@ -100,6 +104,10 @@ class TestCropEppo:
     def test_related_source_of_another_application_is_ignored(self):
         crop = {"relatedSource": {"value": {"application": "urn:ngsi-ld:AgriApp:acme:agrovoc", "applicationEntityId": "TRZAX"}}}
         assert pv.crop_eppo(crop) is None
+
+    def test_expanded_keys_and_one_element_lists_as_in_cue(self):
+        crop = {"https://smartdatamodels.org/dataModel.Agrifood/species": {"type": "Property", "value": ["TRZAX"]}}
+        assert pv.crop_eppo(crop) == "TRZAX"
 
     def test_species_only_when_it_is_a_code(self):
         assert pv.crop_eppo({"species": {"value": "TRZAX"}}) == "TRZAX"

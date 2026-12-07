@@ -21,6 +21,8 @@ export interface PesticideValidationState {
   causa?: string | null;
   motivos?: VerdictReason[];
   catalogueVersion?: string | null;
+  /** The safety interval still to keep when no harvest is known yet (CUE aviso plazo_seguridad_pendiente). */
+  interval?: { days: number; harvestFrom: string } | null;
 }
 
 /** What the record will carry: the same inputs CUE judges later. */
@@ -33,6 +35,8 @@ export interface PesticideCheckInput {
   dose?: string | number | null;
   unit?: string;
   target?: string;
+  /** False while the inputs are still loading (e.g. the crops of the day): nothing is asked yet. */
+  ready?: boolean;
 }
 
 const STATUSES: PesticideValidationStatus[] = ['authorized', 'not_authorized', 'unverified', 'needs_registry', 'skipped'];
@@ -55,12 +59,14 @@ export function checkParams(input: PesticideCheckInput): URLSearchParams | null 
   const parcel = text(input.parcelId);
   const product = text(input.productName);
   const registry = text(input.registryRef);
-  if (!parcel || (!product && !registry)) return null;
+  if (input.ready === false || !parcel || (!product && !registry)) return null;
   const params = new URLSearchParams({ parcel_id: parcel, product_name: product, registry_ref: registry });
   const optional: [string, unknown][] = [
     ['crop_id', input.cropId], ['date', input.date], ['dose', input.dose], ['unit', input.unit], ['target', input.target],
   ];
   for (const [k, v] of optional) if (text(v)) params.set(k, text(v));
+  // The record stores the dose with a decimal point (recordSpraying.buildSprayRecordBody).
+  if (params.has('dose')) params.set('dose', params.get('dose')!.replace(',', '.'));
   return params;
 }
 
@@ -76,6 +82,30 @@ export function stateOf(body: unknown): PesticideValidationState {
     causa: typeof b.causa === 'string' ? b.causa : status === 'unverified' ? 'catalogue_unavailable' : null,
     motivos: Array.isArray(b.motivos) ? (b.motivos as VerdictReason[]).filter((m) => m && typeof m.rule === 'string') : [],
     catalogueVersion: typeof b.version_catalogo === 'string' ? b.version_catalogo : null,
+    interval: intervalOf(b.avisos),
+  };
+}
+
+function intervalOf(avisos: unknown): { days: number; harvestFrom: string } | null {
+  if (!Array.isArray(avisos)) return null;
+  const a = avisos.find((x) => x && (x as Record<string, unknown>).rule === 'plazo_seguridad_pendiente') as
+    Record<string, unknown> | undefined;
+  if (!a || typeof a.plazo_dias !== 'number' || typeof a.cosecha_no_antes_de !== 'string') return null;
+  return { days: a.plazo_dias, harvestFrom: a.cosecha_no_antes_de };
+}
+
+/** Plain value of a stored NGSI-LD attribute (normalized or keyValues). */
+function plain(node: unknown): string {
+  const v = node && typeof node === 'object' && 'value' in (node as object) ? (node as { value: unknown }).value : node;
+  return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+}
+
+/** What the completion form does not edit but the record carries: the values stored on the operation. */
+export function storedSprayInputs(op: Record<string, unknown>): Record<'productName' | 'productRegistryRef' |
+  'productRate' | 'productRateUnit' | 'target', string> {
+  return {
+    productName: plain(op.productName), productRegistryRef: plain(op.productRegistryRef),
+    productRate: plain(op.productRate), productRateUnit: plain(op.productRateUnit), target: plain(op.target),
   };
 }
 

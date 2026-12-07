@@ -26,7 +26,7 @@ const LABEL_KEY: Record<string, string> = {
 
 /** CUE's verdict on the spraying being filled in: only a positive proof is red, the rest is information. */
 const PesticideValidationBadge: React.FC<PesticideValidationBadgeProps> = ({ validation, t }) => {
-  const { status, causa, motivos = [], catalogueVersion } = validation;
+  const { status, causa, motivos = [], catalogueVersion, interval } = validation;
   if (status === 'idle') return null;
 
   const reasons =
@@ -40,6 +40,9 @@ const PesticideValidationBadge: React.FC<PesticideValidationBadgeProps> = ({ val
     >
       <span className="font-medium">{t(LABEL_KEY[status] ?? LABEL_KEY.unverified)}</span>
       {reasons.map((r, i) => <div key={i} className="mt-0.5 opacity-90">{r}</div>)}
+      {status === 'authorized' && interval && (
+        <div className="mt-0.5 opacity-90">{t('spraying.intervalPending', { days: interval.days, date: interval.harvestFrom })}</div>
+      )}
       {catalogueVersion && (status === 'authorized' || status === 'not_authorized' || status === 'unverified') && (
         <div className="mt-0.5 opacity-80">{t('spraying.catalogueSource', { date: catalogueVersion })}</div>
       )}

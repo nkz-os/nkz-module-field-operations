@@ -151,7 +151,7 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
   const validation = usePesticideValidation({
     parcelId: form.parcelId || undefined, productName: form.productName, registryRef: form.productRegistryRef,
     cropId: chosenCrop(form as unknown as Record<string, unknown>, standing.data) || undefined, date: form.date,
-    dose: form.productRate, unit: form.productRateUnit, target: form.target,
+    dose: form.productRate, unit: form.productRateUnit, target: form.target, ready: !standing.loading,
   });
 
   const load = useCallback(async () => {

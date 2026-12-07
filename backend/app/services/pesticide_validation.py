@@ -41,32 +41,45 @@ class PesticideValidationResult:
     version_catalogo: Optional[str] = None
 
 
-def _value(prop: Any) -> Any:
-    if isinstance(prop, dict) and "value" in prop:
-        prop = prop["value"]
-    if isinstance(prop, dict) and "@value" in prop:
-        prop = prop["@value"]
-    return prop
+# --- the crop as CUE's legal copy reads it (legal_copy.local_name/_attr/_plain/_text/eppo_of) ---
+
+def _local_name(key: str) -> str:
+    return key.rsplit("/", 1)[-1].rsplit("#", 1)[-1].rsplit(":", 1)[-1]
 
 
-def _text(prop: Any) -> Optional[str]:
-    value = _value(prop)
+def _attr(entity: dict, *terms: str) -> Any:
+    for term in terms:
+        if term in entity:
+            return entity[term]
+    for key, value in entity.items():
+        if isinstance(key, str) and _local_name(key) in terms:
+            return value
+    return None
+
+
+def _plain(node: Any) -> Any:
+    if isinstance(node, list) and len(node) == 1:
+        node = node[0]
+    if isinstance(node, dict):
+        if "@value" in node:
+            return node["@value"]
+        if "value" in node:
+            return _plain(node["value"])
+        if "object" in node:
+            return _plain(node["object"])
+    return node
+
+
+def _text(node: Any) -> Optional[str]:
+    value = _plain(node)
     if isinstance(value, str) and value.strip():
         return value.strip()
     return None
 
 
-def _relationship(entity: dict, name: str) -> Optional[str]:
-    rel = entity.get(name) or entity.get(f"https://saref.etsi.org/saref4agri/{name}")
-    if isinstance(rel, dict):
-        obj = rel.get("object")
-        return obj if isinstance(obj, str) else None
-    return None
-
-
 def crop_eppo(crop: dict) -> Optional[str]:
     """EPPO code of an AgriCrop, read as CUE reads it for the record."""
-    source = crop.get("relatedSource")
+    source = _attr(crop, "relatedSource")
     if isinstance(source, dict) and "value" in source and "applicationEntityId" not in source:
         source = source["value"]
     for item in source if isinstance(source, list) else [source]:
@@ -80,21 +93,10 @@ def crop_eppo(crop: dict) -> Optional[str]:
         code = _text(item.get("applicationEntityId"))
         if code and "://" not in code and _EPPO_CODE.match(code.upper()):
             return code.upper()
-    species = _text(crop.get("species"))
+    species = _text(_attr(crop, "species"))
     if species and _EPPO_CODE.match(species):
         return species
     return None
-
-
-def _treated_crop(tenant_id: str, parcel_id: str, crop_id: Optional[str]) -> Optional[dict]:
-    """The crop the form names; without one, the parcel's current crop."""
-    if not crop_id:
-        parcel = get_entity(tenant_id, parcel_id)
-        crop_id = (
-            (_relationship(parcel, "hasAgriCrop") or _relationship(parcel, "refAgriCrop"))
-            if parcel else None
-        )
-    return get_entity(tenant_id, crop_id) if crop_id else None
 
 
 def validate_spraying_product(
@@ -117,19 +119,25 @@ def validate_spraying_product(
         return PesticideValidationResult(
             status="needs_registry", detail="No registry number", product_name=product,
         )
+    # The record judges the operation's own crop (the one the form names), never the parcel's.
+    crop_ref = (crop_id or "").strip()
+    if not crop_ref:
+        return PesticideValidationResult(
+            status="skipped", detail="No crop chosen", product_name=product,
+        )
     try:
-        crop = _treated_crop(tenant_id, parcel_id, (crop_id or "").strip() or None)
+        crop = get_entity(tenant_id, crop_ref)
     except Exception as exc:  # noqa: BLE001 — a pre-check never fails the form
-        logger.warning("pesticide pre-check: crop unreadable tenant=%s parcel=%s: %s", tenant_id, parcel_id, exc)
+        logger.warning("pesticide pre-check: crop unreadable tenant=%s crop=%s: %s", tenant_id, crop_ref, exc)
         return PesticideValidationResult(
             status="unverified", detail="Crop unreadable", product_name=product, causa="crop_unavailable",
         )
     if not crop:
         return PesticideValidationResult(
-            status="skipped", detail="Parcel has no crop", product_name=product,
+            status="skipped", detail="Crop not found", product_name=product,
         )
     eppo = crop_eppo(crop)
-    name = _text(crop.get("name"))
+    name = _text(_attr(crop, "name"))
     params = {
         "numero_registro": registry, "cultivo_eppo": eppo, "cultivo": name, "plaga": target,
         "dosis": dose, "unidad": unit, "fecha": day,
@@ -139,7 +147,8 @@ def validate_spraying_product(
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("pesticide pre-check: CUE verdict unavailable tenant=%s: %s", tenant_id, exc)
         verdict = None
-    status = _STATUS.get(verdict.get("estado")) if isinstance(verdict, dict) else None
+    estado = verdict.get("estado") if isinstance(verdict, dict) else None
+    status = _STATUS.get(estado) if isinstance(estado, str) else None
     if status is None:
         return PesticideValidationResult(
             status="unverified", detail="Catalogue unavailable", crop_eppo=eppo, product_name=product,

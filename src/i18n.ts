@@ -77,7 +77,8 @@ const en = {
     register: 'Register in SIEX',
   },
   spraying: {
-    pesticideAuthorized: 'Meets the MAPA register (product, crop, pest, dose and interval)',
+    pesticideAuthorized: 'Meets the MAPA register (product, crop, pest and dose)',
+    intervalPending: 'Safety interval {{days}} days: harvest from {{date}}',
     pesticideRejected: 'Does not meet the MAPA register',
     pesticideUnknown: 'Could not verify against the MAPA register',
     pesticideChecking: 'Checking against the MAPA register…',
@@ -420,7 +421,8 @@ const es = {
     register: 'Registrar en SIEX',
   },
   spraying: {
-    pesticideAuthorized: 'Conforme al registro del MAPA (producto, cultivo, plaga, dosis y plazo)',
+    pesticideAuthorized: 'Conforme al registro del MAPA (producto, cultivo, plaga y dosis)',
+    intervalPending: 'Plazo de seguridad de {{days}} días: cosechar a partir del {{date}}',
     pesticideRejected: 'No conforme con el registro del MAPA',
     pesticideUnknown: 'No se pudo comprobar con el registro del MAPA',
     pesticideChecking: 'Comprobando con el registro del MAPA…',
