@@ -47,21 +47,125 @@ class _FakeAsyncClient:
         return _Resp({"id": "siex-1"})
 
 
+class _FakeSyncClient(_FakeAsyncClient):
+    """Synchronous twin of the fake above (same `calls` list)."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get(self, url, params=None, headers=None):
+        _FakeAsyncClient.calls.append(("GET", url, params, headers))
+        return _Resp([{"nombre_comercial": "Abono A"}])
+
+
 def _reset():
     _FakeAsyncClient.calls = []
 
 
-def test_list_products_uses_prefixed_path_and_internal_auth():
-    _reset()
-    with patch.object(cb.httpx, "AsyncClient", _FakeAsyncClient):
-        r = _client().get(
-            "/api/field-operations/cue/productos-autorizados?cultivo=trigo",
-            headers={"X-User-ID": "u1", "X-Tenant-ID": "acmefarm"},
-        )
+_CROP = {"id": "urn:ngsi-ld:AgriCrop:acmefarm:c1", "type": "AgriCrop",
+         "name": {"type": "Property", "value": "Trigo blando"},
+         "relatedSource": {"type": "Property", "value": [
+             {"application": "urn:ngsi-ld:AgriApplication:eppo-gd", "applicationEntityId": "TRZAW"}]}}
+_LIST = "/api/field-operations/cue/productos-autorizados"
+_HDR = {"X-User-ID": "u1", "X-Tenant-ID": "acmefarm"}
+
+
+def _list(query, crop=None, products=None, crop_error=None, list_error=None):
+    calls, reads = [], []
+
+    def fake_list(params, tenant_id):
+        calls.append((params, tenant_id))
+        if list_error:
+            raise list_error
+        return products if products is not None else [{"nombre_comercial": "Prod A", "numero_registro": "ES-00001"}]
+
+    def fake_get(tenant_id, entity_id):
+        reads.append((tenant_id, entity_id))
+        if crop_error:
+            raise crop_error
+        return crop
+
+    with patch.object(cb, "list_products", fake_list), patch.object(cb, "get_entity", fake_get):
+        r = _client().get(f"{_LIST}{query}", headers=_HDR)
+    return r, calls, reads
+
+
+def test_list_products_searches_the_chosen_crop_by_eppo_and_name():
+    r, calls, reads = _list("?q=%20roundup%20&crop_id=urn:ngsi-ld:AgriCrop:acmefarm:c1&limit=20&cultivo=cebada",
+                            crop=_CROP)
     assert r.status_code == 200
+    assert r.json() == [{"nombre_comercial": "Prod A", "numero_registro": "ES-00001"}]
+    assert reads == [("acmefarm", "urn:ngsi-ld:AgriCrop:acmefarm:c1")]
+    # The chosen crop wins over a free `cultivo`: the list matches what the record will be judged on.
+    assert calls == [({"q": "roundup", "limit": 20, "cultivo_eppo": "TRZAW", "cultivo": "Trigo blando"}, "acmefarm")]
+
+
+def test_list_products_without_crop_searches_every_authorised_product():
+    r, calls, reads = _list("?q=ro")
+    assert r.status_code == 200
+    assert reads == []
+    assert calls == [({"q": "ro"}, "acmefarm")]
+
+
+def test_list_products_keeps_the_plain_crop_name_filter():
+    r, calls, _ = _list("?cultivo=trigo")
+    assert r.status_code == 200
+    assert calls == [({"cultivo": "trigo"}, "acmefarm")]
+
+
+def test_list_products_with_a_crop_known_only_by_name():
+    crop = {"id": "urn:ngsi-ld:AgriCrop:acmefarm:c2", "type": "AgriCrop", "name": {"type": "Property", "value": "Olivo"}}
+    r, calls, _ = _list("?q=co&crop_id=urn:ngsi-ld:AgriCrop:acmefarm:c2", crop=crop)
+    assert r.status_code == 200
+    assert calls == [({"q": "co", "cultivo": "Olivo"}, "acmefarm")]
+
+
+def test_list_products_crop_known_only_by_eppo_drops_a_free_crop_name():
+    crop = {"id": "urn:ngsi-ld:AgriCrop:acmefarm:c4", "type": "AgriCrop", "species": {"type": "Property", "value": "HORVW"}}
+    r, calls, _ = _list("?q=co&cultivo=trigo&crop_id=urn:ngsi-ld:AgriCrop:acmefarm:c4", crop=crop)
+    assert r.status_code == 200
+    assert calls == [({"q": "co", "cultivo_eppo": "HORVW"}, "acmefarm")]
+
+
+@pytest.mark.parametrize("crop", [None, {"id": "urn:ngsi-ld:AgriCrop:acmefarm:c3", "type": "AgriCrop"}])
+def test_list_products_never_unfiltered_for_a_crop_that_cannot_be_matched(crop):
+    r, calls, _ = _list("?q=ro&crop_id=urn:ngsi-ld:AgriCrop:acmefarm:c3&cultivo=trigo", crop=crop)
+    assert r.status_code == 200
+    assert r.json() == []
+    assert calls == []
+
+
+def test_list_products_unreadable_crop_is_a_failure_not_an_empty_answer():
+    r, calls, _ = _list("?q=ro&crop_id=urn:ngsi-ld:AgriCrop:acmefarm:c1", crop_error=RuntimeError("broker down"))
+    assert r.status_code == 502
+    assert calls == []
+
+
+@pytest.mark.parametrize("error", [cb.httpx.ConnectError("down"), ValueError("not a list")])
+def test_list_products_cue_failure_is_502(error):
+    r, _, _ = _list("?q=ro", list_error=error)
+    assert r.status_code == 502
+
+
+@pytest.mark.parametrize("limit", ["0", "201", "x"])
+def test_list_products_rejects_a_bad_limit(limit):
+    r, calls, _ = _list(f"?q=ro&limit={limit}")
+    assert r.status_code == 422
+    assert calls == []
+
+
+def test_fertilizer_list_reads_no_crop_and_keeps_its_route():
+    _reset()
+    with patch.object(cb.httpx, "Client", _FakeSyncClient), patch.object(cb, "get_entity") as get:
+        r = _client().get(f"{_LIST}?tipo=fertilizante&cultivo=trigo&crop_id=urn:x", headers=_HDR)
+    assert r.status_code == 200
+    get.assert_not_called()
     method, url, params, headers = _FakeAsyncClient.calls[-1]
-    assert url.endswith("/api/modules/cue/productos-ropo")
-    assert headers["X-Tenant-ID"] == "acmefarm"
+    assert url.endswith("/api/modules/cue/productos-fertilizantes")
+    assert params == {"cultivo": "trigo"}
     assert headers["X-Internal-Service-Secret"] == cb.INTERNAL_SERVICE_SECRET
 
 

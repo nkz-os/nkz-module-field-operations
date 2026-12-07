@@ -99,6 +99,11 @@ def crop_eppo(crop: dict) -> Optional[str]:
     return None
 
 
+def crop_identity(crop: dict) -> tuple[Optional[str], Optional[str]]:
+    """(EPPO code, name) of an AgriCrop: what CUE matches the catalogue on, EPPO first."""
+    return crop_eppo(crop), _text(_attr(crop, "name"))
+
+
 def validate_spraying_product(
     tenant_id: str,
     parcel_id: str,
@@ -136,8 +141,7 @@ def validate_spraying_product(
         return PesticideValidationResult(
             status="skipped", detail="Crop not found", product_name=product,
         )
-    eppo = crop_eppo(crop)
-    name = _text(_attr(crop, "name"))
+    eppo, name = crop_identity(crop)
     params = {
         "numero_registro": registry, "cultivo_eppo": eppo, "cultivo": name, "plaga": target,
         "dosis": dose, "unidad": unit, "fecha": day,

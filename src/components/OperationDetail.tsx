@@ -6,6 +6,8 @@ import PlanSummaryPanel from './PlanSummaryPanel';
 import { campaignOf, operationDay } from '../lib/planSummary';
 import PesticideValidationBadge from './PesticideValidationBadge';
 import { usePesticideValidation } from '../hooks/usePesticideValidation';
+import { useProductSearch } from '../hooks/useProductSearch';
+import { ProductField } from './ProductField';
 import { storedSprayInputs } from '../lib/pesticideVerdict';
 import {
   NITROGEN_FORMS, formatGrade, nitrogenFormOf, prepareFertilizationBody,
@@ -201,16 +203,21 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
     const own = typeof typed === 'string' || typeof typed === 'number' ? String(typed).trim() : '';
     return own || stored?.[k] || '';
   };
+  const cropId = chosenCrop(form, standing?.data ?? null) || undefined;
+  const typedName = typeof form.productName === 'string' ? form.productName : '';
+  const products = useProductSearch({ query: typedName, cropId });
   const validation = usePesticideValidation({
     parcelId, productName: value('productName'), registryRef: value('productRegistryRef'),
-    cropId: chosenCrop(form, standing?.data ?? null) || undefined, date: day,
+    cropId, date: day,
     dose: value('productRate'), unit: value('productRateUnit') || 'L/ha', target: value('target'),
     ready: !standing?.loading,
   });
 
   return (
     <div className="grid grid-cols-1 gap-3">
-      <FieldInput label={t('fields.productName')} field="productName" form={form} onChange={onChange} t={t} />
+      <ProductField id="spray-complete-product" label={t('fields.productName')} products={products}
+        fields={{ productName: typedName, productRegistryRef: typeof form.productRegistryRef === 'string' ? form.productRegistryRef : '' }}
+        onChange={(f) => onChange({ ...form, ...f })} />
       <PesticideValidationBadge validation={validation} t={t} />
       <FieldInput label={t('fields.productRate')} field="productRate" type="number" form={form} onChange={onChange} t={t} />
       <FieldInput label={`${t('fields.productRegistryRef')}${missing.includes('productRegistryRef') ? ' *' : ''}`}
