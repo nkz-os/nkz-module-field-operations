@@ -101,6 +101,7 @@
     "productName": "Product name",
     "productRate": "Rate (kg/Ha)",
     "productRegistryRef": "Registry ref. (ROPO)",
+    "target": "Pest or agent",
     "applicationMethod": "Application method",
     "foliar": "Foliar",
     "soil": "Soil",

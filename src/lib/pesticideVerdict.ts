@@ -23,6 +23,8 @@ export interface PesticideValidationState {
   catalogueVersion?: string | null;
   /** The safety interval still to keep when no harvest is known yet (CUE aviso plazo_seguridad_pendiente). */
   interval?: { days: number; harvestFrom: string } | null;
+  /** The pest or agent names CUE accepts for this product and crop (aviso plagas_cultivo), when it lists them. */
+  pests?: string[];
 }
 
 /** What the record will carry: the same inputs CUE judges later. */
@@ -83,7 +85,32 @@ export function stateOf(body: unknown): PesticideValidationState {
     motivos: Array.isArray(b.motivos) ? (b.motivos as VerdictReason[]).filter((m) => m && typeof m.rule === 'string') : [],
     catalogueVersion: typeof b.version_catalogo === 'string' ? b.version_catalogo : null,
     interval: intervalOf(b.avisos),
+    pests: pestsOf(b.avisos),
   };
+}
+
+function pestsOf(avisos: unknown): string[] {
+  if (!Array.isArray(avisos)) return [];
+  const a = avisos.find((x) => x && (x as Record<string, unknown>).rule === 'plagas_cultivo') as
+    Record<string, unknown> | undefined;
+  if (!a || !Array.isArray(a.valores)) return [];
+  return a.valores.filter((v): v is string => typeof v === 'string').map((v) => v.trim()).filter(Boolean);
+}
+
+export interface PestOptions {
+  /** The product and crop the list belongs to. */
+  key: string;
+  pests: string[];
+}
+
+/**
+ * The pests the field offers. CUE lists them only while the pest is missing or unknown, so the last list is
+ * kept while the product and crop stay the same (a matched pest still shows its alternatives); it is dropped
+ * as soon as they change.
+ */
+export function nextPestOptions(prev: PestOptions, key: string, incoming: string[]): PestOptions {
+  if (incoming.length > 0) return { key, pests: incoming };
+  return prev.key === key ? prev : { key, pests: [] };
 }
 
 function intervalOf(avisos: unknown): { days: number; harvestFrom: string } | null {

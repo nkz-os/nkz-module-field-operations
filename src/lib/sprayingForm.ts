@@ -61,9 +61,11 @@ export function prepareSprayingBody(
   standing: StandingCrops | null,
 ): { ok: true; body: Record<string, unknown> } | { ok: false; errorKey: string } {
   const body: Record<string, unknown> = { ...form };
-  for (const k of ['startTime', 'phenologicalStage', 'treatedAreaHa', 'crop_id']) delete body[k];
+  for (const k of ['startTime', 'phenologicalStage', 'treatedAreaHa', 'crop_id', 'target']) delete body[k];
   const area = num(form.treatedAreaHa);
   if (area !== undefined) body.treatedAreaHa = area;
+  const target = text(form.target);
+  if (target) body.target = target;  // matched by CUE against the MAPA agent name
   const stageRaw = text(form.phenologicalStage);
   if (stageRaw) {
     const stage = bbch(stageRaw);

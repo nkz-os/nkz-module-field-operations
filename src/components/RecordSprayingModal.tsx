@@ -9,6 +9,7 @@ import {
 import { useStandingCrops, type StandingCropsState } from '../hooks/useStandingCrops';
 import { usePesticideValidation, type PesticideValidationState } from '../hooks/usePesticideValidation';
 import PesticideValidationBadge from './PesticideValidationBadge';
+import { PestField } from './PestField';
 import { ProductField } from './ProductField';
 import { useProductSearch } from '../hooks/useProductSearch';
 import type { CatalogProduct } from '../lib/productCatalog';
@@ -36,6 +37,12 @@ export interface SprayRecordViewProps {
   onSubmit: () => void;
   onClose: () => void;
   onRetry: () => void;
+}
+
+/** Product and crop the pest suggestions belong to. */
+function pestListKey(form: SprayRecordForm, standing: StandingCropsState['data']): string {
+  const crop = chosenCrop(form as unknown as Record<string, unknown>, standing) || '';
+  return `${form.productRegistryRef.trim()}|${form.productName.trim()}|${crop}`;
 }
 
 /** The spraying record form, without data fetching (rendered by the container below and by tests). */
@@ -93,10 +100,9 @@ export function SprayRecordView(p: SprayRecordViewProps) {
             </select>
           </label>
         </div>
-        <label className="block">
-          <span className={LABEL}>{t('recordSpray.target')}</span>
-          <input id="spray-record-target" type="text" value={p.form.target} onChange={set('target')} className={INPUT} />
-        </label>
+        <PestField id="spray-record-target" label={t('recordSpray.target')} value={p.form.target}
+          pests={p.validation.pests ?? []} listKey={pestListKey(p.form, p.standing.data)}
+          onChange={(target) => p.onChange({ ...p.form, target })} />
         {p.form.parcelId && p.form.date && (
           <SprayLegalFields operationType="spraying" form={p.form as unknown as Record<string, unknown>}
             onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} t={t} standing={p.standing} missing={missing} />

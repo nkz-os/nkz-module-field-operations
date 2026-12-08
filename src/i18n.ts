@@ -165,7 +165,7 @@ const en = {
     productRegistryRef: 'Registry number',
     productRate: 'Dose',
     productRateUnit: 'Unit',
-    target: 'Pest or reason (optional)',
+    target: 'Pest or agent (optional)',
     success: 'Treatment recorded: {{product}} on {{parcel}} ({{date}})',
     error: {
       invalid_text: 'A text field is too long or has characters that are not allowed.',
@@ -206,6 +206,7 @@ const en = {
     productName: 'Product name',
     productRate: 'Rate (kg/Ha)',
     productRegistryRef: 'Registry # (ROPO)',
+    target: 'Pest or agent',
     applicationMethod: 'Application method',
     foliar: 'Foliar',
     soil: 'Soil',
@@ -521,7 +522,7 @@ const es = {
     productRegistryRef: 'Nº de registro',
     productRate: 'Dosis',
     productRateUnit: 'Unidad',
-    target: 'Plaga o motivo (opcional)',
+    target: 'Plaga o agente (opcional)',
     success: 'Tratamiento anotado: {{product}} en {{parcel}} ({{date}})',
     error: {
       invalid_text: 'Un texto es demasiado largo o lleva caracteres no permitidos.',
@@ -562,6 +563,7 @@ const es = {
     productName: 'Nombre del producto',
     productRate: 'Dosis (kg/Ha)',
     productRegistryRef: 'Nº Registro (ROPO)',
+    target: 'Plaga o agente',
     applicationMethod: 'Método de aplicación',
     foliar: 'Foliar',
     soil: 'Al suelo',

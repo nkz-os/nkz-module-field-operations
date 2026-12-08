@@ -94,6 +94,7 @@
     "productName": "Nom del Producte",
     "productRate": "Dosi (kg/ha)",
     "productRegistryRef": "Núm. de Registre (ROPO)",
+    "target": "Plaga o agent",
     "applicationMethod": "Mètode d'Aplicació",
     "foliar": "Foliar",
     "soil": "Al Sòl",

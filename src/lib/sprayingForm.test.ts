@@ -36,8 +36,12 @@ describe('prepareSprayingBody', () => {
   });
 
   it('leaves empty optional fields out', () => {
-    const r = prepareSprayingBody({ ...FULL, startTime: '', phenologicalStage: ' ', crop_id: '' }, zoned([A, B]));
+    const r = prepareSprayingBody({ ...FULL, startTime: '', phenologicalStage: ' ', crop_id: '', target: '  ' }, zoned([A, B]));
     expect(r.ok && r.body).toEqual({ productRegistryRef: 'ES-00001', treatedAreaHa: 2.5 });
+  });
+  it('sends the pest trimmed, as the catalogue names it', () => {
+    const r = prepareSprayingBody({ ...FULL, target: ' Caracoles ' }, zoned());
+    expect(r.ok && r.body.target).toBe('Caracoles');
   });
 
   it('refuses a stage that is not BBCH and a start time on a parcel without zone', () => {
