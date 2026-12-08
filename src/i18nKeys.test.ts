@@ -58,7 +58,7 @@ describe('spraying record strings', () => {
 
 describe('spraying summary strings', () => {
   const en = keys((resources.en as Record<string, unknown>).spraySummary).sort();
-  it('en has the spraying summary keys', () => expect(en.length).toBe(8));
+  it('en has the spraying summary keys', () => expect(en.length).toBe(11));
   for (const lang of ['es']) {
     it(`${lang} has every spraying summary key of en`, () => {
       const res = (resources as Record<string, unknown>)[lang] as Record<string, unknown>;

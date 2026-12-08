@@ -50,6 +50,11 @@ describe('canRecordSpraying', () => {
 });
 
 describe('buildSprayRecordBody', () => {
+  it('sends the equipment and the applicator reference, trimmed', () => {
+    const r = buildSprayRecordBody(filled({ machine: ' 31/100 ', hasOperator: 'urn:nkz:cue:acme:aplicador:4' }), zone(), ID);
+    expect(r.ok && r.body.machine).toBe('31/100');
+    expect(r.ok && r.body.hasOperator).toBe('urn:nkz:cue:acme:aplicador:4');
+  });
   it('builds the record body: trimmed text, numbers as numbers, the standing crop, no empty field', () => {
     const r = buildSprayRecordBody(filled({ phenologicalStage: '7', startTime: '09:30' }), zone(), ID);
     expect(r).toEqual({ ok: true, body: {

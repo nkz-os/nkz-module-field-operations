@@ -2,6 +2,8 @@
 
 type Entity = Record<string, unknown>;
 
+import { storedMachine, storedOperator } from './sprayMasters';
+
 const NKZ_IRI = 'https://nkz-os.org/ns/';
 
 /** The value of an attribute under its short name, its nkz: name or its full IRI (terms outside the @context). */
@@ -50,6 +52,10 @@ export interface SprayingSummary {
   startTime: string | null;
   bbch: string | null;
   cropId: string | null;
+  /** Application equipment identifier (`machine`). */
+  equipment: string | null;
+  /** Applicator reference (`hasOperator`); its name comes from the CUE master. */
+  operatorRef: string | null;
 }
 
 export function sprayingSummary(op: Entity, timeZone?: string): SprayingSummary {
@@ -68,5 +74,7 @@ export function sprayingSummary(op: Entity, timeZone?: string): SprayingSummary 
     startTime: userTime && started ? clockTime(started, timeZone) : null,
     bbch: stage && /^\d{1,2}$/.test(stage) ? stage.padStart(2, '0') : null,
     cropId: text(attr(op, 'hasAgriCrop')),
+    equipment: storedMachine(attr(op, 'machine')) || null,
+    operatorRef: storedOperator(attr(op, 'hasOperator')) || null,
   };
 }
