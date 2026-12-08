@@ -22,7 +22,7 @@ from ..orion_ops import (
 from ..services.pesticide_validation import validate_spraying_product
 from ..fertilizer_composition import CompositionError, normalize_composition
 from ..services.record import CropNotStanding, treated_crop
-from ..services.record_types import RecordError, phenological_stage
+from ..services.record_types import RecordError, operator_ref, phenological_stage, spray_equipment
 from ..services.spray_time import (
     TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, parcel_zone, parse_start_time, start_instants, strip_terms,
 )
@@ -98,7 +98,9 @@ def _drop_server_terms(body: dict, names, tenant_id: str, where: str) -> None:
 
 
 def _spray_fields(body: dict, tenant_id: str):
-    """Pop and check the legal-register fields of a spraying completion: (start time, chosen crop).
+    """Pop and check the legal-register fields of a spraying completion: (start time, chosen crop, applicator ref).
+
+    The equipment is written as the official ``machine``; the applicator ref as the ``hasOperator`` Relationship.
 
     timeSource, the start/end instants and the crop link are the server's to write; client values are dropped."""
     _drop_server_terms(body, _SPRAY_SERVER_TERMS, tenant_id, "complete")
@@ -113,7 +115,22 @@ def _spray_fields(body: dict, tenant_id: str):
         raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
     strip_terms(body, ("phenologicalStage",))  # every spelling: only the checked code is written
     body.update(stage)
-    return start, chosen
+    try:
+        if not _empty_value(body.pop("applicatorRopo", None)):
+            raise RecordError("applicator_needs_master",
+                              "applicatorRopo is replaced by hasOperator (CUE applicator master)")
+        machine = spray_equipment(body.pop("machine", None)) or spray_equipment(body.pop("equipmentRoma", None))
+        ref = operator_ref(body.pop("hasOperator", None))
+    except RecordError as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+    body.pop("equipmentRoma", None)  # legacy name: only machine is written
+    if machine:
+        body["machine"] = machine
+    return start, chosen, ref
+
+
+def _empty_value(raw) -> bool:
+    return raw is None or (isinstance(raw, str) and not raw.strip())
 
 
 def _has_crop_link(entity: dict) -> bool:
@@ -304,9 +321,9 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
     body = _composition_or_422(op_type, body, stored=entity)
     spraying = op_type == "spraying"
     if spraying:
-        start, chosen_crop = _spray_fields(body, tenant_id)
+        start, chosen_crop, applicator = _spray_fields(body, tenant_id)
     else:
-        start, chosen_crop = None, None
+        start, chosen_crop, applicator = None, None, None
         _drop_server_terms(body, (TIME_SOURCE_ATTR,), tenant_id, "complete")
 
     link = entity.get("hasAgriParcel") or entity.get("refAgriParcel") or {}
@@ -360,6 +377,9 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
             raw_attrs = {"hasAgriCrop": {"type": "Relationship", "object": crop_id}}
     elif chosen_crop not in (None, ""):
         _unprocessable("crop_not_standing", "the operation has no parcel to check the crop against")
+    if applicator:
+        # The applicator (CUE master reference); the user who completes it stays in `operator`.
+        raw_attrs = {**(raw_attrs or {}), "hasOperator": {"type": "Relationship", "object": applicator}}
     meter_review = None
     if check_meter:
         sensor_op = _sensor_op_of_day(tenant_id, parcel_ref, day)

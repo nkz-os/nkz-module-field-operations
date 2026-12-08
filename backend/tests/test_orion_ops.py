@@ -89,6 +89,15 @@ class TestCreateOperation:
         assert result["id"] == eid
         assert mock_client.create_entity.call_args[0][0]["id"] == eid
 
+    def test_create_operation_writes_the_applicator_and_the_equipment(self, mock_client):
+        create_operation("t", "parcel:1", "spraying", "WO", "user-1", status="completed",
+                         operator_ref="urn:nkz:cue:t:aplicador:3", machine=[{"idmachine": "ROMA-1"}])
+        entity = mock_client.create_entity.call_args[0][0]
+        assert entity["hasOperator"] == {"type": "Relationship", "object": "urn:nkz:cue:t:aplicador:3"}
+        assert entity["machine"] == {"type": "Property", "value": [{"idmachine": "ROMA-1"}]}
+        assert entity["operator"] == {"type": "Property", "value": "user-1"}  # who recorded it, unchanged
+        assert "operator_ref" not in entity
+
     @pytest.mark.parametrize("status,text", [(409, "AlreadyExists"), (422, '{"title":"Entity already exists"}')])
     def test_create_operation_flags_an_existing_entity(self, mock_client, status, text):
         resp = MagicMock(status_code=status, text=text)

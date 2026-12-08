@@ -71,6 +71,9 @@ def create_operation(
 
     if extra_attrs.get("crop_id"):
         entity["hasAgriCrop"] = {"type": "Relationship", "object": extra_attrs.pop("crop_id")}
+    if extra_attrs.get("operator_ref"):
+        # The applicator (CUE master reference); not the user who records, which stays in `operator`.
+        entity["hasOperator"] = {"type": "Relationship", "object": extra_attrs.pop("operator_ref")}
 
     # Handle known attributes with specific NGSI-LD typing
     if extra_attrs.get("planned_date"):

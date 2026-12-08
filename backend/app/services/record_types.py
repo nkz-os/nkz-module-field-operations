@@ -164,6 +164,26 @@ def _fertilization(body: dict) -> dict:
     return attrs
 
 
+_OPERATOR_REF = re.compile(r"^urn:\S{1,250}$")
+
+
+def spray_equipment(raw) -> list | None:
+    """The application equipment of a spraying, as the official ``machine`` (Agrifood) holds it:
+    ``[{"idmachine": <ROMA number or other identifier>}]``; None when none is given."""
+    value = _text("machine", raw, required=False)
+    return [{"idmachine": value}] if value else None
+
+
+def operator_ref(raw) -> str | None:
+    """The applicator reference written as the official ``hasOperator`` Relationship. CUE builds it from
+    its applicator master (GET /cue/aplicadores); here it is only checked to be one URI."""
+    if _empty(raw):
+        return None
+    if not isinstance(raw, str) or not _OPERATOR_REF.match(raw.strip()):
+        raise RecordError("invalid_operator", "hasOperator must be the applicator reference from the CUE master")
+    return raw.strip()
+
+
 def _spraying(body: dict) -> dict:
     _require(body, "productName", "productRate")
     attrs = {"productName": _text("productName", body["productName"]),
@@ -172,9 +192,17 @@ def _spraying(body: dict) -> dict:
     target = _text("target", body.get("target"), required=False)
     if target:
         attrs["target"] = target
+    if not _empty(body.get("applicatorRopo")):
+        raise RecordError("applicator_needs_master", "applicatorRopo is replaced by hasOperator (CUE applicator master)")
+    # equipmentRoma is the legacy name of the equipment: still accepted, written as machine.
+    machine = spray_equipment(body.get("machine")) or spray_equipment(body.get("equipmentRoma"))
+    if machine:
+        attrs["machine"] = machine
+    ref = operator_ref(body.get("hasOperator"))
+    if ref:
+        attrs["operator_ref"] = ref  # orion_ops writes it as the hasOperator Relationship
     for opt_text in (
-        "productRegistryRef", "equipmentRoma", "applicatorRopo",
-        "advisorRopo", "gipJustification", "batchNumber", "efficacy",
+        "productRegistryRef", "advisorRopo", "gipJustification", "batchNumber", "efficacy",
     ):
         val = _text(opt_text, body.get(opt_text), required=False)
         if val:

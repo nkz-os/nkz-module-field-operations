@@ -196,6 +196,16 @@ def _cue_error(resp) -> object:
         return resp.text
 
 
+def _machine_id(value) -> str:
+    """The identifier in a ``machine`` value: a list of objects, or the single object the broker
+    returns for a one-item list, or a bare identifier."""
+    if isinstance(value, str):
+        return value.strip()
+    items = [value] if isinstance(value, dict) else value if isinstance(value, list) else []
+    first = items[0] if items and isinstance(items[0], dict) else {}
+    return str(first.get("idmachine") or first.get("id") or "").strip()
+
+
 def _build_siex_payload(entity: dict, zone=None) -> dict:
     """``zone`` is the parcel time zone: the day of an operation with a user start time depends on it."""
     def val(field, default=None):
@@ -225,7 +235,8 @@ def _build_siex_payload(entity: dict, zone=None) -> dict:
             "unidad_dosis": val("productRateUnit", "L/ha"),
             # `target` (Agrifood term in the platform context) is what the record stores; targetPest is legacy.
             "plaga": val("target", "") or val("targetPest", ""),
-            "equipo": val("equipmentRef", ""),
+            # `machine` (Agrifood term) is what the form writes; equipmentRef is legacy.
+            "equipo": _machine_id(val("machine")) or val("equipmentRef", ""),
             "aplicador": val("operator", ""),
             "fecha": fecha,
             # TRANSITION: a CUE that builds the record from this body validates it
