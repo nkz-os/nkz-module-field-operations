@@ -101,6 +101,7 @@
     "productName": "Nombre del producto",
     "productRate": "Dosis (kg/Ha)",
     "productRegistryRef": "Nº Registro ROPO",
+    "target": "Plaga o agente",
     "applicationMethod": "Método de aplicación",
     "foliar": "Foliar",
     "soil": "Al suelo",

@@ -94,6 +94,7 @@
     "productName": "Nom du produit",
     "productRate": "Dose (kg/ha)",
     "productRegistryRef": "Nº d'enregistrement (ROPO)",
+    "target": "Ravageur ou agent",
     "applicationMethod": "Méthode d'application",
     "foliar": "Foliaire",
     "soil": "Au sol",

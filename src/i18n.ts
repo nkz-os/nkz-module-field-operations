@@ -165,7 +165,7 @@ const en = {
     productRegistryRef: 'Registry number',
     productRate: 'Dose',
     productRateUnit: 'Unit',
-    target: 'Pest or reason (optional)',
+    target: 'Pest or agent (optional)',
     success: 'Treatment recorded: {{product}} on {{parcel}} ({{date}})',
     error: {
       invalid_text: 'A text field is too long or has characters that are not allowed.',
@@ -522,7 +522,7 @@ const es = {
     productRegistryRef: 'Nº de registro',
     productRate: 'Dosis',
     productRateUnit: 'Unidad',
-    target: 'Plaga o motivo (opcional)',
+    target: 'Plaga o agente (opcional)',
     success: 'Tratamiento anotado: {{product}} en {{parcel}} ({{date}})',
     error: {
       invalid_text: 'Un texto es demasiado largo o lleva caracteres no permitidos.',
