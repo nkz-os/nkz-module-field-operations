@@ -497,3 +497,14 @@ def test_creating_an_operation_drops_time_source(path):
     assert r.status_code == 200, r.text
     kw = (create.call_args or external.call_args).kwargs
     assert not any(local_name(k) == "timeSource" for k in kw) and kw["productName"] == "X"
+
+
+def test_bridge_reads_the_pest_from_target_and_targetPest_only_as_legacy():
+    from app.api.cue_bridge import _build_siex_payload
+    op = {"id": OP_ID, "operationType": {"value": "spraying"}, "hasAgriParcel": {"object": P},
+          "target": {"type": "Property", "value": "Caracoles"}}
+    assert _build_siex_payload(op)["plaga"] == "Caracoles"
+    legacy = {**op, "target": None, "targetPest": {"type": "Property", "value": "Pulgones"}}
+    assert _build_siex_payload(legacy)["plaga"] == "Pulgones"
+    both = {**op, "targetPest": {"type": "Property", "value": "Pulgones"}}
+    assert _build_siex_payload(both)["plaga"] == "Caracoles"  # the platform term wins

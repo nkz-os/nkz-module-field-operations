@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@nekazari/sdk', () => ({ i18n: null }));
-import { KNOWN_CAUSES, causeKey, checkParams, ruleKey, stateOf, storedSprayInputs } from './pesticideVerdict';
+import {
+  KNOWN_CAUSES, causeKey, checkParams, nextPestOptions, ruleKey, stateOf, storedSprayInputs,
+} from './pesticideVerdict';
 import { resources } from '../i18n';
 
 const P = 'urn:ngsi-ld:AgriParcel:acme:p1';
@@ -54,6 +56,24 @@ describe('stateOf', () => {
   });
   it('keeps the cause of an unverified verdict', () => {
     expect(stateOf({ status: 'unverified', causa: 'sin_dosis' }).causa).toBe('sin_dosis');
+  });
+});
+
+describe('pest options', () => {
+  const pests = (avisos: unknown) => stateOf({ status: 'unverified', causa: 'sin_plaga', avisos }).pests;
+  it('reads the pests the catalogue accepts for the product and crop', () => {
+    expect(pests([{ rule: 'dosis_maxima_cultivo', valores: ['2.5 l/ha'] },
+      { rule: 'plagas_cultivo', valores: ['Caracoles', ' Pulgones ', '', 3] }])).toEqual(['Caracoles', 'Pulgones']);
+    expect(pests([{ rule: 'dosis_maxima_cultivo', valores: ['2.5 l/ha'] }])).toEqual([]);  // control
+    expect(pests('junk')).toEqual([]);
+  });
+  it('keeps the last list while the product and crop stay, and drops it when they change', () => {
+    const first = nextPestOptions({ key: '', pests: [] }, 'ES-1|crop-a', ['Caracoles']);
+    expect(first).toEqual({ key: 'ES-1|crop-a', pests: ['Caracoles'] });
+    // A matched pest: the verdict no longer lists them, the field still offers them.
+    expect(nextPestOptions(first, 'ES-1|crop-a', [])).toBe(first);
+    expect(nextPestOptions(first, 'ES-2|crop-a', [])).toEqual({ key: 'ES-2|crop-a', pests: [] });
+    expect(nextPestOptions(first, 'ES-1|crop-a', ['Mildiu'])).toEqual({ key: 'ES-1|crop-a', pests: ['Mildiu'] });
   });
 });
 

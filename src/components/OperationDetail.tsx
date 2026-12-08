@@ -7,6 +7,7 @@ import { campaignOf, operationDay } from '../lib/planSummary';
 import PesticideValidationBadge from './PesticideValidationBadge';
 import { usePesticideValidation } from '../hooks/usePesticideValidation';
 import { useProductSearch } from '../hooks/useProductSearch';
+import { PestField } from './PestField';
 import { ProductField } from './ProductField';
 import { storedSprayInputs } from '../lib/pesticideVerdict';
 import {
@@ -221,6 +222,10 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
         onChange={(f) => onChange({ ...form, ...f })} />
       <PesticideValidationBadge validation={validation} t={t} />
       <FieldInput label={t('fields.productRate')} field="productRate" type="number" form={form} onChange={onChange} t={t} />
+      <PestField id="spray-complete-target" label={t('fields.target')}
+        value={typeof form.target === 'string' ? form.target : value('target')}
+        pests={validation.pests ?? []} listKey={`${value('productRegistryRef')}|${value('productName')}|${cropId ?? ''}`}
+        onChange={(target) => onChange({ ...form, target })} />
       <FieldInput label={`${t('fields.productRegistryRef')}${missing.includes('productRegistryRef') ? ' *' : ''}`}
         field="productRegistryRef" form={form} onChange={onChange} t={t} />
       <FieldSelect

@@ -223,7 +223,8 @@ def _build_siex_payload(entity: dict, zone=None) -> dict:
             "producto_ropo": val("productRegistryRef", ""),
             "dosis": val("productRate", 0),
             "unidad_dosis": val("productRateUnit", "L/ha"),
-            "plaga": val("targetPest", ""),
+            # `target` (Agrifood term in the platform context) is what the record stores; targetPest is legacy.
+            "plaga": val("target", "") or val("targetPest", ""),
             "equipo": val("equipmentRef", ""),
             "aplicador": val("operator", ""),
             "fecha": fecha,
