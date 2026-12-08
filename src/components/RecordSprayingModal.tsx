@@ -20,7 +20,7 @@ import { SprayApplicationFields } from './SprayApplicationFields';
 import { useSprayMasters } from '../hooks/useSprayMasters';
 import type { SprayMasters } from '../lib/sprayMasters';
 
-const NO_MASTERS: SprayMasters = { equipment: [], applicators: [], loading: false, error: false, available: false };
+const NO_MASTERS: SprayMasters = { equipment: [], applicators: [], loading: true, error: false };
 
 const API_BASE = `${API_ORIGIN}/api/field-operations`;
 const INPUT = 'mt-0.5 block w-full rounded-md border border-nkz-border bg-nkz-bg px-2 py-1.5 text-sm text-nkz-text-primary focus:outline-none focus:ring-1 focus:ring-nkz-accent-base';

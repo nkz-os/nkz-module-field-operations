@@ -9,7 +9,7 @@ const t = (k: string) => k;
 const masters = (over: Partial<SprayMasters> = {}): SprayMasters => ({
   equipment: [{ idmachine: '31/100', nombre: 'Pulverizador', iteaf_vigente: false }],
   applicators: [{ ref: REF, nombre: 'Ana', numero_carne_ropo: 'NA-1', carne_vigente: true }],
-  loading: false, error: false, available: true, ...over,
+  loading: false, error: false, ...over,
 });
 const view = (form: Record<string, unknown>, m = masters()) => renderToStaticMarkup(
   <SprayApplicationFields idPrefix="x" form={form} onChange={() => {}} masters={m} t={t} />);
@@ -27,10 +27,6 @@ describe('SprayApplicationFields', () => {
     const h = view({ hasOperator: 'urn:nkz:cue:acme:aplicador:9' }, masters({ applicators: [] }));
     expect(h).toContain('sprayLegal.applicatorUnlisted');
     expect(h).toContain('sprayLegal.noApplicators');
-  });
-
-  it('a backend without the master routes gets no such fields (it would not store them)', () => {
-    expect(view({}, masters({ available: false }))).toBe('');
   });
 
   it('a failed master is said, not shown as an empty list', () => {

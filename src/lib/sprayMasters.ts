@@ -21,8 +21,6 @@ export interface SprayMasters {
   applicators: SprayApplicator[];
   loading: boolean;
   error: boolean;
-  /** false without the CUE module (404): the fields are not offered. */
-  available: boolean;
 }
 
 const text = (raw: unknown): string => (typeof raw === 'string' ? raw.trim() : '');

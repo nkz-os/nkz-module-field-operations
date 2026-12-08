@@ -32,9 +32,10 @@ describe('sprayMasters', () => {
 
   it('a failed list is an error, never an empty master', async () => {
     const fail = async () => new Response('x', { status: 502 });
-    expect(await loadSprayMasters(fail)).toEqual({ equipment: [], applicators: [], loading: false, error: true, available: true });
-    const old = async () => new Response('x', { status: 404 });
-    expect(await loadSprayMasters(old)).toEqual({ equipment: [], applicators: [], loading: false, error: false, available: false });
+    expect(await loadSprayMasters(fail)).toEqual({ equipment: [], applicators: [], loading: false, error: true });
+    // A 404 (a wrong path, or no CUE) is an error the user sees, never a silent no-show.
+    const missing = async () => new Response('x', { status: 404 });
+    expect(await loadSprayMasters(missing)).toEqual({ equipment: [], applicators: [], loading: false, error: true });
     const seen: string[] = [];
     const ok = async (url: string) => { seen.push(url); return new Response(JSON.stringify(url.endsWith('/equipos-roma')
       ? [{ numero_roma: 'R-1', nombre: '' }] : [{ ref: REF, nombre: 'Ana', numero_carne_ropo: 'NA-1' }])); };
@@ -42,6 +43,7 @@ describe('sprayMasters', () => {
     expect(got.error).toBe(false);
     expect(got.equipment[0].idmachine).toBe('R-1');
     expect(got.applicators[0].ref).toBe(REF);
-    expect(seen.every((u) => u.includes('/api/modules/cue/'))).toBe(true);
+    // The public path CUE's own screens call (gateway route), not the blueprint prefix inside the CUE backend.
+    expect(seen.map((u) => u.replace(/^.*?\/api\//, '/api/')).sort()).toEqual(['/api/cue/aplicadores-ropo', '/api/cue/equipos-roma']);
   });
 });

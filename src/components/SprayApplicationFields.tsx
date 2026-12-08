@@ -18,8 +18,6 @@ const str = (raw: unknown): string => (typeof raw === 'string' ? raw : '');
 
 /** Application equipment and applicator of a spraying (Orden APA/204/2023, annex II §II.3). */
 export function SprayApplicationFields({ form, onChange, masters, t, idPrefix }: Props) {
-  // Offered only once the backend answers with its masters: an older one (404) would not store the fields.
-  if (!masters.available) return null;
   const machine = str(form.machine);
   const operator = str(form.hasOperator);
   const listId = `${idPrefix}-equipment-options`;
@@ -53,7 +51,7 @@ export function SprayApplicationFields({ form, onChange, masters, t, idPrefix }:
           {unlisted && <option value={operator}>{t('sprayLegal.applicatorUnlisted')}</option>}
         </select>
         {masters.error && <span className="text-xs text-nkz-warning-strong">{t('sprayLegal.mastersUnavailable')}</span>}
-        {!masters.error && masters.applicators.length === 0 && (
+        {!masters.loading && !masters.error && masters.applicators.length === 0 && (
           <span className="text-xs text-nkz-text-muted">{t('sprayLegal.noApplicators')}</span>
         )}
       </label>
