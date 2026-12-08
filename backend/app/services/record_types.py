@@ -176,7 +176,7 @@ def spray_equipment(raw) -> list | None:
 
 def operator_ref(raw) -> str | None:
     """The applicator reference written as the official ``hasOperator`` Relationship. CUE builds it from
-    its applicator master (GET /cue/aplicadores); here it is only checked to be one URI."""
+    its applicator master (the ``ref`` of each applicator CUE lists); here it is only checked to be one URI."""
     if _empty(raw):
         return None
     if not isinstance(raw, str) or not _OPERATOR_REF.match(raw.strip()):
