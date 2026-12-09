@@ -16,6 +16,11 @@ import type { CatalogProduct } from '../lib/productCatalog';
 import { SprayLegalFields } from './OperationDetail';
 import { chosenCrop } from '../lib/sprayingForm';
 import { localToday } from './RecordOperationModal';
+import { SprayApplicationFields } from './SprayApplicationFields';
+import { useSprayMasters } from '../hooks/useSprayMasters';
+import type { SprayMasters } from '../lib/sprayMasters';
+
+const NO_MASTERS: SprayMasters = { equipment: [], applicators: [], loading: true, error: false };
 
 const API_BASE = `${API_ORIGIN}/api/field-operations`;
 const INPUT = 'mt-0.5 block w-full rounded-md border border-nkz-border bg-nkz-bg px-2 py-1.5 text-sm text-nkz-text-primary focus:outline-none focus:ring-1 focus:ring-nkz-accent-base';
@@ -31,6 +36,8 @@ export interface SprayRecordViewProps {
   validation: PesticideValidationState;
   /** Catalogue suggestions for the product name (none while nothing is searched). */
   products?: CatalogProduct[];
+  /** CUE equipment and applicators offered (none until loaded). */
+  masters?: SprayMasters;
   saving: boolean;
   error: string | null;
   onChange: (form: SprayRecordForm) => void;
@@ -107,6 +114,8 @@ export function SprayRecordView(p: SprayRecordViewProps) {
           <SprayLegalFields operationType="spraying" form={p.form as unknown as Record<string, unknown>}
             onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} t={t} standing={p.standing} missing={missing} />
         )}
+        <SprayApplicationFields idPrefix="spray-record" form={p.form as unknown as Record<string, unknown>}
+          onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} masters={p.masters ?? NO_MASTERS} t={t} />
         {missing.length > 0 && <p className="text-xs text-nkz-text-muted">{t('sprayLegal.missing')}</p>}
         {p.error && <p role="alert" className="text-sm text-nkz-danger">{p.error}</p>}
       </div>
@@ -160,6 +169,7 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
   const standing = useStandingCrops(form.parcelId || undefined, form.date);
   const cropId = chosenCrop(form as unknown as Record<string, unknown>, standing.data) || undefined;
   const products = useProductSearch({ query: form.productName, cropId });
+  const masters = useSprayMasters();
   const validation = usePesticideValidation({
     parcelId: form.parcelId || undefined, productName: form.productName, registryRef: form.productRegistryRef,
     cropId, date: form.date,
@@ -218,7 +228,7 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
 
   return (
     <SprayRecordView loading={loading} loadError={loadError} parcels={parcels} form={form} today={localToday()}
-      standing={standing} validation={validation} products={products} saving={saving} error={error} onChange={change}
+      standing={standing} validation={validation} products={products} masters={masters} saving={saving} error={error} onChange={change}
       onSubmit={() => void submit()} onClose={onClose} onRetry={() => void load()} />
   );
 };

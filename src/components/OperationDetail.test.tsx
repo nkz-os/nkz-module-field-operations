@@ -47,6 +47,14 @@ describe('OperationDetail completed spraying', () => {
     expect(h).toContain('1.5 L/ha');
     expect(h).not.toContain('sprayLegal.treatedAreaHa');
   });
+  it('shows the equipment and that an applicator is recorded (its name comes from the CUE master)', () => {
+    const h = page(done({ machine: { type: 'Property', value: { idmachine: 'ROMA-77' } },
+      hasOperator: { type: 'Relationship', object: 'urn:nkz:cue:t1:aplicador:2' } }));
+    expect(h).toContain('spraySummary.equipment');
+    expect(h).toContain('ROMA-77');
+    expect(h).toContain('spraySummary.applicatorRecorded');
+    expect(h).not.toContain('urn:nkz:cue');  // the reference itself is never shown
+  });
   it('no summary for a planned spraying or another type', () => {
     expect(page(done({ status: { value: 'planned' } }))).not.toContain('id="spraying-summary"');
     expect(page({ ...done(), operationType: { value: 'tillage' } } as Operation)).not.toContain('id="spraying-summary"');

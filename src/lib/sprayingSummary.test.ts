@@ -13,8 +13,15 @@ describe('sprayingSummary', () => {
   it('reads the register fields of a stored spraying', () => {
     expect(sprayingSummary(stored, 'Europe/Madrid')).toEqual({
       product: 'Producto A', registry: 'ES-00001', dose: '1.5 kg/ha', treatedAreaHa: '2.5 ha', target: 'Oidio',
-      startTime: '09:30', bbch: '07', cropId: 'urn:ngsi-ld:AgriCrop:acme:c1',
+      startTime: '09:30', bbch: '07', cropId: 'urn:ngsi-ld:AgriCrop:acme:c1', equipment: null, operatorRef: null,
     });
+  });
+  it('reads the equipment, collapsed or not, and the applicator reference', () => {
+    const s = sprayingSummary({ ...stored, machine: { type: 'Property', value: { idmachine: 'ROMA-1' } },
+      hasOperator: { type: 'Relationship', object: 'urn:nkz:cue:acme:aplicador:4' } });
+    expect(s.equipment).toBe('ROMA-1');
+    expect(s.operatorRef).toBe('urn:nkz:cue:acme:aplicador:4');
+    expect(sprayingSummary({ ...stored, machine: { value: [{ idmachine: 'ROMA-2' }] } }).equipment).toBe('ROMA-2');
   });
   it('shows the start time in the parcel zone', () => {
     expect(sprayingSummary(stored, 'Atlantic/Canary').startTime).toBe('08:30');

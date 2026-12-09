@@ -19,11 +19,15 @@ export interface SprayRecordForm {
   crop_id: string;
   startTime: string;
   phenologicalStage: string;
+  /** Application equipment identifier (ROMA or other). */
+  machine: string;
+  /** Applicator reference from the CUE master. */
+  hasOperator: string;
 }
 
 export const EMPTY_SPRAY_FORM: SprayRecordForm = {
   parcelId: '', date: '', productName: '', productRate: '', productRateUnit: 'L/ha', productRegistryRef: '',
-  target: '', treatedAreaHa: '', crop_id: '', startTime: '', phenologicalStage: '',
+  target: '', treatedAreaHa: '', crop_id: '', startTime: '', phenologicalStage: '', machine: '', hasOperator: '',
 };
 
 /** Parcels the user can record a treatment on: the readable ones. */
@@ -61,6 +65,7 @@ export function buildSprayRecordBody(
   const spray: Record<string, unknown> = {
     productRegistryRef: f.productRegistryRef.trim(), treatedAreaHa: f.treatedAreaHa,
     crop_id: f.crop_id, startTime: f.startTime, phenologicalStage: f.phenologicalStage,
+    machine: f.machine, hasOperator: f.hasOperator,
   };
   const prepared = prepareSprayingBody(spray, standing);
   if (!prepared.ok) return prepared;

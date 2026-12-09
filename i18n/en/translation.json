@@ -204,13 +204,22 @@
     "noTimeZone": "The parcel has no time zone: set it to give a start time, or save without one.",
     "bbch": "BBCH growth stage (0-99, optional)",
     "missing": "Required for the treatment register: registry number, treated area and crop (*).",
+    "equipment": "Application equipment (ROMA no. or other)",
+    "inspectionExpired": "inspection expired",
+    "applicator": "Applicator (ROPO card)",
+    "cardExpired": "card expired",
+    "applicatorUnlisted": "Applicator no longer active in CUE",
+    "noApplicators": "No applicators in CUE: add them in CUE > ROMA/ROPO Masters.",
+    "mastersUnavailable": "The CUE equipment and applicators could not be read. Try again later.",
     "error": {
       "invalid_start_time": "Invalid start time (HH:MM).",
       "parcel_timezone_missing": "The parcel has no time zone: set it or save without a start time.",
       "parcel_timezone_invalid": "The parcel time zone is not valid: fix it or save without a start time.",
       "crop_not_standing": "That crop does not stand on the parcel that day.",
       "invalid_phenological_stage": "The BBCH stage must be a number from 0 to 99.",
-      "crop_data_unavailable": "The crops of the parcel could not be read. Try again."
+      "crop_data_unavailable": "The crops of the parcel could not be read. Try again.",
+      "invalid_operator": "Choose the applicator from the CUE list.",
+      "applicator_needs_master": "Choose the applicator from the CUE list."
     }
   }
 }

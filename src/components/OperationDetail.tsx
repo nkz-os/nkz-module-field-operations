@@ -10,6 +10,9 @@ import { useProductSearch } from '../hooks/useProductSearch';
 import { PestField } from './PestField';
 import { ProductField } from './ProductField';
 import { storedSprayInputs } from '../lib/pesticideVerdict';
+import { SprayApplicationFields } from './SprayApplicationFields';
+import { useSprayMasters } from '../hooks/useSprayMasters';
+import { applicatorLabel } from '../lib/sprayMasters';
 import {
   NITROGEN_FORMS, formatGrade, nitrogenFormOf, prepareFertilizationBody,
 } from '../lib/fertilizerComposition';
@@ -128,12 +131,17 @@ export function SprayingSummaryView({ operation, standing, t }: {
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   const s = sprayingSummary(operation as unknown as Record<string, unknown>, standing.data?.timeZone ?? undefined);
+  const masters = useSprayMasters();
+  const named = s.operatorRef ? masters.applicators.find((a) => a.ref === s.operatorRef) : undefined;
+  // The name comes from the CUE master; a reference it does not list (left since, or unreadable) is still recorded.
+  const applicatorText = named ? applicatorLabel(named) : s.operatorRef ? t('spraySummary.applicatorRecorded') : null;
   const crop = s.cropId ? standing.data?.crops.find((c) => c.crop_id === s.cropId) : undefined;
   const cropText = crop ? cropOptionLabel(crop, t) : s.cropId ? (s.cropId.split(':').pop() ?? s.cropId) : null;
   const rows: [string, string | null][] = [
     ['spraySummary.product', s.product], ['spraySummary.registry', s.registry], ['spraySummary.dose', s.dose],
     ['spraySummary.treatedArea', s.treatedAreaHa], ['spraySummary.target', s.target], ['spraySummary.crop', cropText],
     ['spraySummary.startTime', s.startTime], ['spraySummary.bbch', s.bbch],
+    ['spraySummary.equipment', s.equipment], ['spraySummary.applicator', applicatorText],
   ];
   return (
     <dl id="spraying-summary" className="mt-4 space-y-2">
@@ -208,6 +216,7 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
   const cropId = chosenCrop(form, standing?.data ?? null) || undefined;
   const typedName = typeof form.productName === 'string' ? form.productName : '';
   const products = useProductSearch({ query: typedName, cropId });
+  const masters = useSprayMasters();
   const validation = usePesticideValidation({
     parcelId, productName: value('productName'), registryRef: value('productRegistryRef'),
     cropId, date: day,
@@ -240,6 +249,7 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
         ]}
       />
       <SprayLegalFields operationType="spraying" form={form} onChange={onChange} t={t} standing={standing} missing={missing} />
+      <SprayApplicationFields idPrefix="spray-complete" form={form} onChange={onChange} masters={masters} t={t} />
     </div>
   );
 }

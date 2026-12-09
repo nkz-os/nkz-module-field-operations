@@ -113,9 +113,21 @@ describe('sprayLegal strings', () => {
 
   it('every error code has a string', () => {
     for (const code of ['invalid_start_time', 'parcel_timezone_missing', 'parcel_timezone_invalid', 'crop_not_standing',
-      'invalid_phenological_stage', 'crop_data_unavailable']) {
+      'invalid_phenological_stage', 'crop_data_unavailable', 'invalid_operator', 'applicator_needs_master']) {
       expect(sprayErrorKey(code)).not.toBeNull();
       expect(typeof (runtime['es'].sprayLegal as Record<string, Record<string, string>>).error[code]).toBe('string');
     }
+  });
+});
+
+describe('prepareSprayingBody: equipment and applicator', () => {
+  it('sends them trimmed, and nothing when empty', () => {
+    const ok = prepareSprayingBody({ machine: ' R-1 ', hasOperator: ' urn:nkz:cue:acme:aplicador:4 ' }, null);
+    expect(ok).toEqual({ ok: true, body: { machine: 'R-1', hasOperator: 'urn:nkz:cue:acme:aplicador:4' } });
+    expect(prepareSprayingBody({ machine: ' ', hasOperator: '' }, null)).toEqual({ ok: true, body: {} });
+  });
+  it('maps the applicator refusals', () => {
+    expect(sprayErrorKey('invalid_operator')).toBe('sprayLegal.error.invalid_operator');
+    expect(sprayErrorKey('applicator_needs_master')).toBe('sprayLegal.error.applicator_needs_master');
   });
 });
