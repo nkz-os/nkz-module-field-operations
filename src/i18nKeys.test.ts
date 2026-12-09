@@ -80,7 +80,7 @@ describe('planned operation strings', () => {
 
 describe('spraying correction strings', () => {
   const en = keys((resources.en as Record<string, unknown>).sprayCorrection).sort();
-  it('en has the correction keys', () => expect(en.length).toBe(23));
+  it('en has the correction keys', () => expect(en.length).toBe(25));
   for (const lang of ['es']) {
     it(`${lang} has every correction key of en`, () => {
       const res = (resources as Record<string, unknown>)[lang] as Record<string, unknown>;
@@ -92,7 +92,7 @@ describe('spraying correction strings', () => {
       'done.cueRefused', 'fieldRequired', 'reasonRequired', 'verdict.valido', 'verdict.no_valido', 'verdict.no_validado',
       'error.forbidden', 'error.invalid_operator', 'error.applicator_needs_master', 'error.not_a_completed_spraying',
       'error.record_withdrawn', 'error.record_in_submission', 'error.cue_unavailable', 'error.legacy_record_link',
-      'error.generic'];
+      'error.applicator_not_in_master', 'error.record_mismatch', 'error.generic'];
     for (const k of outcomes) expect(en).toContain(k);
   });
 });

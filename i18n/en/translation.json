@@ -222,6 +222,8 @@
       "record_in_submission": "Its CUE record is held by a submission to the administration: it cannot be corrected here.",
       "cue_unavailable": "CUE could not be reached: nothing was changed. Try again later.",
       "legacy_record_link": "Its CUE record is an old one: register the treatment again in CUE first, then correct it.",
+      "applicator_not_in_master": "That applicator is not in the CUE list of this farm: choose one from the list.",
+      "record_mismatch": "Its CUE record belongs to another operation: nothing was changed. Contact support.",
       "generic": "The correction could not be saved. Try again."
     }
   },

@@ -34,7 +34,7 @@ export interface CorrectionOutcome {
 }
 
 const ERRORS = ['invalid_operator', 'applicator_needs_master', 'not_a_completed_spraying', 'record_withdrawn',
-  'record_in_submission', 'cue_unavailable', 'legacy_record_link'];
+  'record_in_submission', 'cue_unavailable', 'legacy_record_link', 'applicator_not_in_master', 'record_mismatch'];
 const VERDICTS = ['valido', 'no_valido', 'no_validado'];
 
 /** What to tell the user about the answer of a correction. */

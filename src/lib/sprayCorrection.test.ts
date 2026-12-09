@@ -52,7 +52,7 @@ describe('correctionOutcome', () => {
   it('refusals before anything is written map to their own keys', () => {
     expect(correctionOutcome(403, null).keys).toEqual(['sprayCorrection.error.forbidden']);
     for (const code of ['invalid_operator', 'not_a_completed_spraying', 'record_withdrawn', 'record_in_submission', 'cue_unavailable',
-      'legacy_record_link']) {
+      'legacy_record_link', 'applicator_not_in_master', 'record_mismatch']) {
       expect(correctionOutcome(409, { detail: { code } }).keys).toEqual([`sprayCorrection.error.${code}`]);
     }
     expect(correctionOutcome(500, { detail: 'boom' })).toEqual({ ok: false, keys: ['sprayCorrection.error.generic'] });
