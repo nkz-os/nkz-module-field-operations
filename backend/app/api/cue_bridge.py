@@ -1,5 +1,6 @@
 """Bridge to nkz-module-cue for SIEX product validation and registration."""
 import logging
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -9,6 +10,7 @@ from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET
 from ..orion_ops import get_entity
 from ..services.cue_client import list_products
 from ..services.pesticide_validation import crop_identity
+from ..services.record_types import RecordError, operator_ref, spray_equipment
 from ..services.spray_time import SprayTimeError, is_user_time, operation_day, parcel_zone
 
 logger = logging.getLogger(__name__)
@@ -128,11 +130,7 @@ async def register_in_siex(operation_id: str, request: Request):
     if op_type not in ("spraying", "fertilization"):
         raise HTTPException(400, f"SIEX registration only for spraying/fertilization, not {op_type}")
 
-    payload = _build_siex_payload(entity, _parcel_zone_for(tenant_id, entity, get_entity))
-    endpoint = f"{_CUE}/tratamientos" if op_type == "spraying" else f"{_CUE}/fertilizaciones"
-
-    async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.post(endpoint, json=payload, headers=_cue_headers(tenant_id))
+    resp = await _post_record(tenant_id, entity, get_entity, replace=False)
     if resp.status_code in _CUE_REFUSALS:
         # CUE refused the record (invalid treatment, withdrawn record, operation not
         # completed, one product per operation...): pass its answer through.
@@ -148,6 +146,101 @@ async def register_in_siex(operation_id: str, request: Request):
         })
 
     return {"siex_id": siex_id, "operation_id": operation_id}
+
+
+async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: bool):
+    """POST the record of one completed spraying or fertilization to CUE; ``replace`` rebuilds an existing one."""
+    op_type = entity.get("operationType", {}).get("value", "")
+    payload = _build_siex_payload(entity, _parcel_zone_for(tenant_id, entity, get_entity))
+    if replace:
+        payload["reemplazar"] = True
+    endpoint = f"{_CUE}/tratamientos" if op_type == "spraying" else f"{_CUE}/fertilizaciones"
+    async with httpx.AsyncClient(timeout=10) as client:
+        return await client.post(endpoint, json=payload, headers=_cue_headers(tenant_id))
+
+
+@router.post("/operations/{operation_id}/spray-correction")
+async def correct_spraying_register_fields(operation_id: str, request: Request, body: dict):
+    """Correct the applicator and/or the equipment of a completed spraying, then rebuild its CUE record.
+
+    Only these two legal-register fields: a completed spraying is otherwise read-only. When the
+    operation already has a record, CUE replaces it (``reemplazar``) so its legal copy reads the
+    corrected values. A CUE refusal leaves the correction in place; calling again retries the replace.
+    """
+    tenant_id = _get_tenant(request)
+    from .operations import _get_user_id, _log_with, _resolve_actor
+    if _resolve_actor(_get_roles(request)) not in ("field_manager", "tenant_admin"):
+        raise HTTPException(403, "Only field_manager or tenant_admin can correct a spraying register")
+
+    reason = body.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise HTTPException(400, "reason is required")
+    try:
+        if not _empty(body.get("applicatorRopo")):
+            raise RecordError("applicator_needs_master",
+                              "applicatorRopo is replaced by hasOperator (CUE applicator master)")
+        machine = spray_equipment(body.get("machine"))
+        ref = operator_ref(body.get("hasOperator"))
+    except RecordError as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+    if not machine and not ref:
+        raise HTTPException(400, "machine or hasOperator is required")
+
+    from ..orion_ops import get_entity, update_entity_attrs
+    entity = get_entity(tenant_id, operation_id)
+    if not entity:
+        raise HTTPException(404, f"Operation not found: {operation_id}")
+    if (entity.get("operationType", {}).get("value") != "spraying"
+            or entity.get("status", {}).get("value") != "completed"):
+        raise HTTPException(409, {"code": "not_a_completed_spraying",
+                                  "detail": "Only a completed spraying can have its register fields corrected"})
+
+    by, at = _get_user_id(request), datetime.now(timezone.utc).isoformat()
+    update: dict = {}
+    log_entity = entity
+    if machine:
+        update["machine"] = {"type": "Property", "value": machine}
+        log_entity = {"modificationLog": _log_with(log_entity, {
+            "field": "machine", "old": _machine_id(entity.get("machine", {}).get("value")) or None,
+            "new": machine[0]["idmachine"], "by": by, "at": at,
+            "method": "manual_correction", "reason": reason.strip()})}
+    if ref:
+        update["hasOperator"] = {"type": "Relationship", "object": ref}
+        old = entity.get("hasOperator")
+        log_entity = {"modificationLog": _log_with(log_entity, {
+            "field": "hasOperator", "old": (old or {}).get("object") if isinstance(old, dict) else None,
+            "new": ref, "by": by, "at": at, "method": "manual_correction", "reason": reason.strip()})}
+    update["modificationLog"] = log_entity["modificationLog"]
+    update_entity_attrs(tenant_id, operation_id, update)
+    logger.info("spray-correction: register fields corrected tenant=%s operation=%s fields=%s",
+                tenant_id, operation_id, sorted(k for k in update if k != "modificationLog"))
+
+    if not _has_record(entity):
+        return {"operation_id": operation_id, "corrected": True, "reregistered": False, "registered": False}
+    corrected = {**entity, **update}
+    resp = await _post_record(tenant_id, corrected, get_entity, replace=True)
+    if resp.status_code in _CUE_REFUSALS:
+        logger.warning("spray-correction: CUE refused the replace tenant=%s operation=%s status=%s",
+                       tenant_id, operation_id, resp.status_code)
+        return {"operation_id": operation_id, "corrected": True, "reregistered": False, "registered": True,
+                "cue_status": resp.status_code, "cue_error": _cue_error(resp)}
+    if resp.status_code not in (200, 201):
+        raise HTTPException(502, f"CUE re-registration failed after the correction was saved: {resp.text}")
+    return {"operation_id": operation_id, "corrected": True, "reregistered": True, "registered": True,
+            "siex_id": resp.json().get("id", "")}
+
+
+def _has_record(entity: dict) -> bool:
+    """Whether the operation is linked to a CUE record (official workRecord or the transition siexRecordRef)."""
+    for key in ("workRecord", "siexRecordRef"):
+        link = entity.get(key)
+        if isinstance(link, dict) and link.get("object"):
+            return True
+    return False
+
+
+def _empty(raw) -> bool:
+    return raw is None or (isinstance(raw, str) and not raw.strip())
 
 
 def _parcel_zone_for(tenant_id: str, entity: dict, get_entity):
@@ -237,7 +330,6 @@ def _build_siex_payload(entity: dict, zone=None) -> dict:
             "plaga": val("target", "") or val("targetPest", ""),
             # `machine` (Agrifood term) is what the form writes; equipmentRef is legacy.
             "equipo": _machine_id(val("machine")) or val("equipmentRef", ""),
-            "aplicador": val("operator", ""),
             "fecha": fecha,
             # TRANSITION: a CUE that builds the record from this body validates it
             # without the crop and would refuse every treatment; the current CUE
