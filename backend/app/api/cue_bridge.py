@@ -245,6 +245,12 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
     rebuild = registered and (bool(changes)
                               or (state.get("aplicador_ref") or "") != expected_ref
                               or str(state.get("equipo_roma") or "").strip() != after_machine)
+    if (rebuild and after_ref and not ref_valid and state.get("aplicador_ref")
+            and after_ref.startswith(f"urn:nkz:cue:{tenant_id}:aplicador:")):
+        # The operation names an applicator of this tenant that the master does not have: rebuilding
+        # would drop the one the record holds. Nothing is written until a known one is chosen.
+        raise HTTPException(422, {"code": "applicator_not_in_master",
+                                  "detail": "The operation's applicator is not in this tenant's CUE master"})
     result = {"operation_id": operation_id, "changed": sorted(changes), "registered": registered}
     if changes:
         update: dict = {}
@@ -320,10 +326,16 @@ def _record_urn_for(operation_id: str) -> str:
 def _stored_machine(entity: dict) -> str:
     """The equipment the operation holds, read as CUE reads it: ``machine``, else the legacy names."""
     def val(name):
-        attr = entity.get(name)
-        return attr.get("value") if isinstance(attr, dict) else None
-    legacy = next((str(v).strip() for v in (val("equipmentRoma"), val("equipmentRef")) if isinstance(v, str) and v.strip()), "")
-    return _machine_id(val("machine")) or legacy
+        value = entity.get(name)
+        while isinstance(value, dict):  # as CUE unwraps: @value, value, object
+            inner = next((value[k] for k in ("@value", "value", "object") if k in value), None)
+            if inner is None:
+                break
+            value = inner
+        return value
+    # The first non-empty value in CUE's order, even a blank text or a number: CUE records that one.
+    legacy = val("equipmentRoma") or val("equipmentRef")
+    return _machine_id(val("machine")) or (str(legacy).strip() if legacy and not isinstance(legacy, dict) else "")
 
 
 def _relationship_object(attr) -> str:

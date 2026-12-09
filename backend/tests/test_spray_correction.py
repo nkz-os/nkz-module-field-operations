@@ -348,3 +348,27 @@ def test_a_legacy_record_link_is_refused_nothing_written():
     assert r.status_code == 409 and r.json()["detail"]["code"] == "legacy_record_link"
     upd.assert_not_called()
     assert calls == []
+
+
+def test_a_rebuild_never_drops_the_recorded_applicator_for_an_unknown_one():
+    unknown = "urn:nkz:cue:acme:aplicador:999"
+    r, upd, calls = _post({"machine": "ROMA-2", "reason": "x"}, _op(machine="ROMA-1", operator=unknown),
+                          state=(200, _state(aplicador_ref=OLD_REF, equipo_roma="ROMA-1")))
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "applicator_not_in_master"
+    upd.assert_not_called()
+    assert _posts(calls) == []
+    # Another tenant's form: CUE keeps the recorded one, so the correction goes ahead.
+    r, upd, calls = _post({"machine": "ROMA-2", "reason": "x"},
+                          _op(machine="ROMA-1", operator="urn:nkz:cue:other:aplicador:5"),
+                          state=(200, _state(aplicador_ref=OLD_REF, equipo_roma="ROMA-1")))
+    assert r.json()["reregistered"] is True
+
+
+def test_legacy_equipment_is_read_exactly_as_cue_reads_it():
+    for extra, recorded in ((dict(equipmentRoma={"type": "Property", "value": 12345}), "12345"),
+                            (dict(equipmentRoma={"type": "Property", "value": " "},
+                                  equipmentRef={"type": "Property", "value": "ROMA-R"}), " ")):
+        r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(operator=REF, **extra),
+                              state=(200, _state(aplicador_ref=REF, equipo_roma=recorded)))
+        assert r.json()["reregistered"] is False, extra
+        assert _posts(calls) == []
