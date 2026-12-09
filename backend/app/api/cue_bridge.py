@@ -164,10 +164,16 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
     """Correct the applicator and/or the equipment of a completed spraying, then rebuild its CUE record.
 
     Only these two legal-register fields, and only to set or replace them (no removal): a completed
-    spraying is otherwise read-only. Before writing anything, the CUE record is read: one withdrawn or
-    held by a submission is refused, nothing written. A call that changes nothing and finds the record
-    already matching the operation writes nothing. When the record differs from the operation (a
-    previous rebuild failed), calling again rebuilds it; after a success it does not.
+    spraying is otherwise read-only. Before writing anything, CUE is asked for the record (linked, or
+    the one it would keep for this operation) and whether the applicator is in its master: an applicator
+    it does not know, a record withdrawn, held by a submission or of another operation, a legacy link,
+    an unreachable CUE or an incomplete answer are refused, nothing written. A call that changes nothing
+    and finds the record already holding what a rebuild would give writes nothing; when the record lags
+    (a previous rebuild failed), calling again rebuilds it.
+
+    Known limits: a submission signed between the read and the rebuild leaves the correction on the
+    operation and CUE refusing the rebuild (cue_status 409; CUE re-checks under lock, the legal copy
+    stays as it was). Two concurrent corrections may keep only one log entry.
     """
     tenant_id = _get_tenant(request)
     from .operations import _get_user_id, _log_with, _resolve_actor
@@ -197,34 +203,48 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
         raise HTTPException(409, {"code": "not_a_completed_spraying",
                                   "detail": "Only a completed spraying can have its register fields corrected"})
 
-    stored_machine = _machine_id((entity.get("machine") or {}).get("value")) or ""
+    stored_machine = _stored_machine(entity)
     stored_ref = _relationship_object(entity.get("hasOperator"))
     changes = {}
     if machine and machine[0]["idmachine"] != stored_machine:
         changes["machine"] = (stored_machine or None, machine[0]["idmachine"])
     if ref and ref != stored_ref:
         changes["hasOperator"] = (stored_ref or None, ref)
+    after_machine = changes["machine"][1] if "machine" in changes else stored_machine
+    after_ref = changes["hasOperator"][1] if "hasOperator" in changes else stored_ref
 
-    record = _relationship_object(entity.get("workRecord"))
-    if not record and _relationship_object(entity.get("siexRecordRef")):
+    if not _relationship_object(entity.get("workRecord")) and _relationship_object(entity.get("siexRecordRef")):
         # A legacy link: its record state cannot be read before writing, so nothing is written.
         raise HTTPException(409, {"code": "legacy_record_link",
                                   "detail": "The operation links a legacy CUE record: register it again first"})
-    state = await _record_state(tenant_id, record) if record else None
-    if state is not None:
-        if state.get("estado") == "anulado":
+    # Read even without a link: the link is written after CUE answers, so a record may exist unlinked.
+    record = _relationship_object(entity.get("workRecord")) or _record_urn_for(operation_id)
+    status, state = await _record_state(tenant_id, record, after_ref or None)
+    if after_ref and "aplicador_propuesto_valido" not in state:
+        raise HTTPException(502, {"code": "cue_unavailable", "detail": "CUE did not check the applicator"})
+    ref_valid = bool(after_ref) and state.get("aplicador_propuesto_valido") is True
+    if "hasOperator" in changes and not ref_valid:
+        raise HTTPException(422, {"code": "applicator_not_in_master",
+                                  "detail": "hasOperator names no applicator of this tenant's CUE master"})
+    registered = status == 200
+    if registered:
+        if any(k not in state for k in _STATE_KEYS):
+            raise HTTPException(502, {"code": "cue_unavailable", "detail": "CUE answered an incomplete record state"})
+        if state.get("operation_id") and state["operation_id"] != operation_id:
+            raise HTTPException(409, {"code": "record_mismatch", "detail": "The linked CUE record is another operation's"})
+        if state["estado"] == "anulado":
             raise HTTPException(409, {"code": "record_withdrawn", "detail": "The CUE record was withdrawn"})
-        if state.get("bloqueo_envio"):
+        if state["bloqueo_envio"]:
             raise HTTPException(409, {"code": "record_in_submission", "estado_envio": state["bloqueo_envio"],
                                       "detail": "A submission to the administration holds the CUE record"})
-    registered = state is not None
 
-    after_machine = changes["machine"][1] if "machine" in changes else stored_machine
-    after_ref = changes["hasOperator"][1] if "hasOperator" in changes else stored_ref
+    # What CUE will record once rebuilt: the operation's applicator when it names one of the master,
+    # else CUE keeps the one it has; the operation's equipment (machine, else the legacy names).
+    expected_ref = after_ref if ref_valid else (state.get("aplicador_ref") or "")
     # The record lags the operation when a change is made now or a previous rebuild did not land.
-    rebuild = registered and (bool(changes) or state is None
-                              or (state.get("aplicador_ref") or "") != after_ref
-                              or (state.get("equipo_roma") or "") != after_machine)
+    rebuild = registered and (bool(changes)
+                              or (state.get("aplicador_ref") or "") != expected_ref
+                              or str(state.get("equipo_roma") or "").strip() != after_machine)
     result = {"operation_id": operation_id, "changed": sorted(changes), "registered": registered}
     if changes:
         update: dict = {}
@@ -252,34 +272,58 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
         logger.warning("spray-correction: CUE unreachable for the rebuild tenant=%s operation=%s: %s",
                        tenant_id, operation_id, exc)
         return {**result, "reregistered": False, "retry": True}
-    if resp.status_code in _CUE_REFUSALS:
+    if resp.status_code in _CUE_REFUSALS or resp.status_code in (401, 403):
+        # A decision of CUE, or a configuration fault: retrying the same call would not change it.
         logger.warning("spray-correction: CUE refused the rebuild tenant=%s operation=%s status=%s",
                        tenant_id, operation_id, resp.status_code)
         return {**result, "reregistered": False, "cue_status": resp.status_code, "cue_error": _cue_error(resp)}
-    if resp.status_code not in (200, 201):
+    try:
+        answer = resp.json() if resp.status_code in (200, 201) else None
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
         logger.warning("spray-correction: CUE failed the rebuild tenant=%s operation=%s status=%s",
                        tenant_id, operation_id, resp.status_code)
         return {**result, "reregistered": False, "retry": True}
-    answer = resp.json()
     # The rebuild judges the whole treatment again against today's catalogue: the verdict may change.
     return {**result, "reregistered": True, "siex_id": answer.get("id", ""),
-            "validacion_antes": (state or {}).get("validacion_estado"),
+            "validacion_antes": state.get("validacion_estado"),
             "validacion_despues": answer.get("validacion_estado"), "faltan": answer.get("faltan", [])}
 
 
-async def _record_state(tenant_id: str, record_urn: str) -> Optional[dict]:
-    """What CUE holds for a record (state, submission lock, applicator, equipment); None when CUE does not
-    know it. Read before any write: an unreachable CUE refuses the correction (502), nothing written."""
+# Keys a CUE that knows the correction contract answers for an existing record; any missing = refuse.
+_STATE_KEYS = ("estado", "bloqueo_envio", "aplicador_ref", "equipo_roma", "validacion_estado")
+
+
+async def _record_state(tenant_id: str, record_urn: str, proposed_ref: Optional[str]) -> tuple[int, dict]:
+    """What CUE holds for a record (state, submission lock, applicator, equipment) and whether the proposed
+    applicator is in its master: (200 | 404, answer). Read before any write: an unreachable CUE refuses
+    the correction (502), nothing written."""
+    params = {"aplicador": proposed_ref} if proposed_ref else None
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(f"{_CUE}/registros/{record_urn}/estado", headers=_cue_headers(tenant_id))
-    except httpx.HTTPError as exc:
+            resp = await client.get(f"{_CUE}/registros/{record_urn}/estado", params=params,
+                                    headers=_cue_headers(tenant_id))
+        answer = resp.json() if resp.status_code in (200, 404) else None
+    except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(502, {"code": "cue_unavailable", "detail": str(exc)})
-    if resp.status_code == 404:
-        return None
-    if resp.status_code != 200:
+    if not isinstance(answer, dict):
         raise HTTPException(502, {"code": "cue_unavailable", "detail": f"CUE answered {resp.status_code}"})
-    return resp.json()
+    return resp.status_code, answer
+
+
+def _record_urn_for(operation_id: str) -> str:
+    """The phytosanitary record CUE keeps for an operation: same id, record type (CUE derives it so)."""
+    return operation_id.replace("urn:ngsi-ld:AgriParcelOperation:", "urn:ngsi-ld:AgriPhytosanitary:", 1)
+
+
+def _stored_machine(entity: dict) -> str:
+    """The equipment the operation holds, read as CUE reads it: ``machine``, else the legacy names."""
+    def val(name):
+        attr = entity.get(name)
+        return attr.get("value") if isinstance(attr, dict) else None
+    legacy = next((str(v).strip() for v in (val("equipmentRoma"), val("equipmentRef")) if isinstance(v, str) and v.strip()), "")
+    return _machine_id(val("machine")) or legacy
 
 
 def _relationship_object(attr) -> str:

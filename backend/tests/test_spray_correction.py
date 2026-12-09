@@ -50,7 +50,14 @@ class _Resp:
         return self._p
 
 
-def _cue(state=(200, None), post=(200, None), post_raises=False, get_raises=False):
+KNOWN = {REF, OLD_REF}  # applicators of the fake CUE master
+
+
+class _NoCheck:
+    """A CUE that does not answer the applicator check."""
+
+
+def _cue(state=(200, None), post=(200, None), post_raises=False, get_raises=False, known=KNOWN):
     calls = []
 
     class _Client:
@@ -64,10 +71,14 @@ def _cue(state=(200, None), post=(200, None), post_raises=False, get_raises=Fals
             return False
 
         async def get(self, url, params=None, headers=None):
-            calls.append(("GET", url, None, headers))
+            calls.append(("GET", url, params, headers))
             if get_raises:
                 raise httpx.ConnectTimeout("timeout")
-            return _Resp(state[0], state[1] if state[1] is not None else _state())
+            body = state[1] if state[1] is not None else (
+                _state() if state[0] == 200 else {"id": RECORD, "estado": "desconocido"})
+            if isinstance(body, dict) and params and "aplicador" in params and not isinstance(known, _NoCheck):
+                body = {**body, "aplicador_propuesto_valido": params["aplicador"] in known}
+            return _Resp(state[0], body)
 
         async def post(self, url, json=None, headers=None):
             calls.append(("POST", url, json, headers))
@@ -136,11 +147,71 @@ def test_keeps_previous_log_entries():
 
 
 def test_without_a_record_it_only_corrects():
-    r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(record=False))
+    r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(record=False), state=(404, None))
     assert r.status_code == 200
     assert r.json() == {"operation_id": OP, "changed": ["hasOperator"], "registered": False, "reregistered": False}
     upd.assert_called_once()
-    assert calls == []
+    assert _posts(calls) == []
+
+
+def test_an_unlinked_record_is_found_and_checked_before_writing():
+    # The link is written after CUE answers: a record may exist with no workRecord on the operation.
+    r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(record=False),
+                          state=(200, _state(bloqueo_envio="firmado")))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "record_in_submission"
+    upd.assert_not_called()
+    assert calls[0][1].endswith("/registros/" + RECORD + "/estado")
+
+
+def test_an_applicator_not_in_this_tenants_master_is_refused_nothing_written():
+    for ref in ("urn:nkz:cue:other:aplicador:5", "urn:nkz:cue:acme:aplicador:999"):
+        r, upd, calls = _post({"hasOperator": ref, "reason": "x"}, _op())
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "applicator_not_in_master", ref
+        upd.assert_not_called()
+        assert _posts(calls) == []
+        assert calls[0][2] == {"aplicador": ref}
+
+
+def test_cue_must_answer_the_applicator_check():
+    r, upd, _ = _post({"hasOperator": REF, "reason": "x"}, _op(), known=_NoCheck())
+    assert r.status_code == 502 and r.json()["detail"]["code"] == "cue_unavailable"
+    upd.assert_not_called()
+
+
+def test_an_incomplete_record_state_fails_closed():
+    # A CUE older than the correction contract does not say whether a submission holds the record.
+    old = {"id": RECORD, "estado": "vigente", "version": 1}
+    r, upd, calls = _post({"machine": "ROMA-2", "reason": "x"}, _op(), state=(200, old))
+    assert r.status_code == 502 and r.json()["detail"]["code"] == "cue_unavailable"
+    upd.assert_not_called()
+    assert _posts(calls) == []
+
+
+def test_repeats_converge_when_cue_keeps_its_own_applicator():
+    # The operation names none; CUE keeps the one its row holds: that is not a lag.
+    r, upd, calls = _post({"machine": "ROMA-1", "reason": "x"}, _op(machine="ROMA-1"),
+                          state=(200, _state(aplicador_ref=OLD_REF, equipo_roma="ROMA-1")))
+    assert r.json() == {"operation_id": OP, "changed": [], "registered": True, "reregistered": False}
+    upd.assert_not_called()
+    assert _posts(calls) == []
+
+
+def test_legacy_equipment_names_count_as_the_stored_equipment():
+    entity = _op(equipmentRoma={"type": "Property", "value": "ROMA-L"})
+    r, upd, calls = _post({"machine": "ROMA-L", "reason": "x"}, entity,
+                          state=(200, _state(equipo_roma="ROMA-L")))
+    assert r.json()["changed"] == [] and r.json()["reregistered"] is False
+    upd.assert_not_called()
+    r, upd, _ = _post({"machine": "ROMA-2", "reason": "x"}, entity, state=(200, _state(equipo_roma="ROMA-L")))
+    log = upd.call_args[0][2]["modificationLog"]["value"][-1]
+    assert (log["old"], log["new"]) == ("ROMA-L", "ROMA-2")
+
+
+def test_a_record_of_another_operation_is_refused():
+    r, upd, _ = _post({"machine": "ROMA-2", "reason": "x"}, _op(),
+                      state=(200, _state(operation_id="urn:ngsi-ld:AgriParcelOperation:acme:other")))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "record_mismatch"
+    upd.assert_not_called()
 
 
 def test_a_record_cue_does_not_know_is_no_record():
