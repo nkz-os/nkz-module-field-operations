@@ -197,3 +197,35 @@ def test_read_stage_three_spellings():
         assert read_phenological_stage({key: "31"}) == "31"
     assert read_phenological_stage({}) is None
     assert read_phenological_stage({PS: {"value": "x"}}) is None
+
+
+REF = "urn:nkz:cue:acme:aplicador:7"
+
+
+def test_spraying_equipment_and_applicator_use_the_official_terms():
+    a = build_attrs("spraying", {"productName": "x", "productRate": 1, "machine": " ROMA-1 ", "hasOperator": REF})
+    assert a["machine"] == [{"idmachine": "ROMA-1"}]  # AgriPhytosanitary.machine shape (Agrifood term)
+    assert a["operator_ref"] == REF                    # written as the hasOperator Relationship
+    assert "equipmentRoma" not in a and "applicatorRopo" not in a
+
+
+def test_spraying_legacy_equipment_name_is_written_as_machine():
+    a = build_attrs("spraying", {"productName": "x", "productRate": 1, "equipmentRoma": "ROMA-2"})
+    assert a["machine"] == [{"idmachine": "ROMA-2"}] and "equipmentRoma" not in a
+    a = build_attrs("spraying", {"productName": "x", "productRate": 1, "equipmentRoma": "OLD", "machine": "NEW"})
+    assert a["machine"] == [{"idmachine": "NEW"}]
+
+
+def test_spraying_without_equipment_or_applicator_writes_neither():
+    a = build_attrs("spraying", {"productName": "x", "productRate": 1, "machine": " ", "hasOperator": ""})
+    assert "machine" not in a and "operator_ref" not in a
+
+
+@pytest.mark.parametrize("ref", ["Ana", "urn:nkz:cue:acme:aplicador:7 x", 7, "urn:" + "x" * 300])
+def test_spraying_applicator_must_be_a_reference(ref):
+    assert code("spraying", {"productName": "x", "productRate": 1, "hasOperator": ref}) == "invalid_operator"
+
+
+def test_spraying_free_text_applicator_is_refused():
+    # The applicator comes from the CUE master (name, NIF and card stay there), never as free text.
+    assert code("spraying", {"productName": "x", "productRate": 1, "applicatorRopo": "NA-1"}) == "applicator_needs_master"

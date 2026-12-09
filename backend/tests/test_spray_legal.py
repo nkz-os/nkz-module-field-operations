@@ -519,3 +519,43 @@ def test_complete_stores_the_pest_as_target_and_the_bridge_sends_it(ops):
     stored = {"id": OP_ID, "operationType": {"value": "spraying"}, "hasAgriParcel": {"object": P},
               **{k: {"type": "Property", "value": v} for k, v in extra.items()}}
     assert _build_siex_payload(stored)["plaga"] == "Caracoles"
+
+
+def test_complete_writes_equipment_as_machine_and_applicator_as_hasOperator(ops):
+    ref = "urn:nkz:cue:t1:aplicador:3"
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={"completedOn": "2026-11-10", "machine": " ROMA-1 ",
+                                                            "hasOperator": ref})
+    assert r.status_code == 200, r.text
+    kw = _done(ops)
+    assert kw["extra_attrs"]["machine"] == [{"idmachine": "ROMA-1"}]
+    assert "hasOperator" not in kw["extra_attrs"]  # not a Property
+    assert kw["raw_attrs"]["hasOperator"] == {"type": "Relationship", "object": ref}
+    assert kw["raw_attrs"]["hasAgriCrop"] == {"type": "Relationship", "object": ACTIVE["id"]}  # crop link kept
+
+
+def test_complete_without_applicator_writes_no_relationship(ops):
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={"completedOn": "2026-11-10", "machine": ""})
+    assert r.status_code == 200, r.text
+    kw = _done(ops)
+    assert "machine" not in kw["extra_attrs"] and "hasOperator" not in (kw.get("raw_attrs") or {})
+
+
+@pytest.mark.parametrize("body, code", [({"hasOperator": "Ana"}, "invalid_operator"),
+                                        ({"applicatorRopo": "NA-1"}, "applicator_needs_master")])
+def test_complete_refuses_an_applicator_outside_the_master(ops, body, code):
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={"completedOn": "2026-11-10", **body})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == code
+    ops["complete"].assert_not_called()
+
+
+@pytest.mark.parametrize("machine", [
+    {"type": "Property", "value": [{"idmachine": "ROMA-1"}]},   # as written
+    {"type": "Property", "value": {"idmachine": "ROMA-1"}},     # as the broker returns a one-item list
+])
+def test_bridge_reads_the_equipment_from_machine(machine):
+    from app.api.cue_bridge import _build_siex_payload
+    op = {"id": OP_ID, "operationType": {"type": "Property", "value": "spraying"}, "machine": machine,
+          "equipmentRef": {"type": "Property", "value": "OLD"}}
+    assert _build_siex_payload(op)["equipo"] == "ROMA-1"
+    assert _build_siex_payload({**op, "machine": None})["equipo"] == "OLD"  # legacy name, still read
+    assert _build_siex_payload({**op, "machine": {"type": "Property", "value": " R-3 "}})["equipo"] == "R-3"
