@@ -269,3 +269,11 @@ def test_unknown_operation_is_404():
     r, upd, _ = _post({"hasOperator": REF, "reason": "x"}, None)
     assert r.status_code == 404
     upd.assert_not_called()
+
+
+def test_a_legacy_record_link_is_refused_nothing_written():
+    entity = _op(record=False, siexRecordRef={"type": "Relationship", "object": "urn:ngsi-ld:AgriPest:acme:op1"})
+    r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, entity)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "legacy_record_link"
+    upd.assert_not_called()
+    assert calls == []

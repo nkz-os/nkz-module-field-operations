@@ -206,6 +206,10 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
         changes["hasOperator"] = (stored_ref or None, ref)
 
     record = _relationship_object(entity.get("workRecord"))
+    if not record and _relationship_object(entity.get("siexRecordRef")):
+        # A legacy link: its record state cannot be read before writing, so nothing is written.
+        raise HTTPException(409, {"code": "legacy_record_link",
+                                  "detail": "The operation links a legacy CUE record: register it again first"})
     state = await _record_state(tenant_id, record) if record else None
     if state is not None:
         if state.get("estado") == "anulado":
@@ -213,7 +217,7 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
         if state.get("bloqueo_envio"):
             raise HTTPException(409, {"code": "record_in_submission", "estado_envio": state["bloqueo_envio"],
                                       "detail": "A submission to the administration holds the CUE record"})
-    registered = state is not None or bool(_relationship_object(entity.get("siexRecordRef")))
+    registered = state is not None
 
     after_machine = changes["machine"][1] if "machine" in changes else stored_machine
     after_ref = changes["hasOperator"][1] if "hasOperator" in changes else stored_ref
