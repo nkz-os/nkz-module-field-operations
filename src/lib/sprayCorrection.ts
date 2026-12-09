@@ -13,36 +13,53 @@ export function sprayCorrectionUrl(apiBase: string, operationId: string): string
 
 export type CorrectionBody = { machine?: string; hasOperator?: string; reason: string };
 
-/** The request body, or the translation key of what is missing. An empty field is left as stored. */
-export function correctionBody(
-  form: Record<string, unknown>, reason: string, stored: { machine: string; hasOperator: string },
-): CorrectionBody | string {
+/** The request body, or the translation key of what is missing. Empty fields are left as stored (never removed).
+ * Unchanged values are sent too: the backend writes nothing for them, and rebuilds a CUE record that lags. */
+export function correctionBody(form: Record<string, unknown>, reason: string): CorrectionBody | string {
   const text = (raw: unknown) => (typeof raw === 'string' ? raw.trim() : '');
   const machine = text(form.machine);
   const hasOperator = text(form.hasOperator);
-  // Only what changed is sent: the backend logs each field it writes.
-  const newMachine = machine && machine !== stored.machine ? machine : '';
-  const newOperator = hasOperator && hasOperator !== stored.hasOperator ? hasOperator : '';
-  if (!newMachine && !newOperator) return 'sprayCorrection.nothingChanged';
+  if (!machine && !hasOperator) return 'sprayCorrection.fieldRequired';
   if (!reason.trim()) return 'sprayCorrection.reasonRequired';
   const body: CorrectionBody = { reason: reason.trim() };
-  if (newMachine) body.machine = newMachine;
-  if (newOperator) body.hasOperator = newOperator;
+  if (machine) body.machine = machine;
+  if (hasOperator) body.hasOperator = hasOperator;
   return body;
 }
 
-/** Translation key (and its options) for the answer of a correction. */
-export function correctionOutcome(status: number, body: unknown): { key: string; ok: boolean; refusal?: string } {
-  if (status === 403) return { key: 'sprayCorrection.error.forbidden', ok: false };
+export interface CorrectionOutcome {
+  ok: boolean;
+  /** Translation keys, shown in order. */
+  keys: string[];
+}
+
+const ERRORS = ['invalid_operator', 'applicator_needs_master', 'not_a_completed_spraying', 'record_withdrawn',
+  'record_in_submission', 'cue_unavailable'];
+const VERDICTS = ['valido', 'no_valido', 'no_validado'];
+
+/** What to tell the user about the answer of a correction. */
+export function correctionOutcome(status: number, body: unknown): CorrectionOutcome {
+  if (status === 403) return { ok: false, keys: ['sprayCorrection.error.forbidden'] };
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   if (status < 200 || status >= 300) {
     const detail = b.detail;
     const code = detail && typeof detail === 'object' ? (detail as Record<string, unknown>).code : undefined;
-    const known = ['invalid_operator', 'applicator_needs_master', 'not_a_completed_spraying'];
-    return { key: typeof code === 'string' && known.includes(code) ? `sprayCorrection.error.${code}` : 'sprayCorrection.error.generic', ok: false };
+    return { ok: false, keys: [typeof code === 'string' && ERRORS.includes(code) ? `sprayCorrection.error.${code}` : 'sprayCorrection.error.generic'] };
   }
-  if (b.reregistered === true) return { key: 'sprayCorrection.done.reregistered', ok: true };
-  if (b.registered === false) return { key: 'sprayCorrection.done.notRegistered', ok: true };
-  // Saved, but CUE refused to rebuild the record: say why, with the same reasons as registering.
-  return { key: 'sprayCorrection.done.cueRefused', ok: true, refusal: siexRefusalKey({ detail: b.cue_error }, Number(b.cue_status)) };
+  const changed = Array.isArray(b.changed) && b.changed.length > 0;
+  if (b.reregistered === true) {
+    const keys = ['sprayCorrection.done.reregistered'];
+    // The rebuild judges the whole treatment again against today's catalogue: say when the verdict moved.
+    const after = b.validacion_despues;
+    if (typeof after === 'string' && VERDICTS.includes(after) && after !== b.validacion_antes) {
+      keys.push('sprayCorrection.done.verdictChanged', `sprayCorrection.verdict.${after}`);
+    }
+    return { ok: true, keys };
+  }
+  if (b.retry === true) return { ok: true, keys: ['sprayCorrection.done.retry'] };
+  if (b.cue_status !== undefined) {
+    return { ok: true, keys: ['sprayCorrection.done.cueRefused', siexRefusalKey({ detail: b.cue_error }, Number(b.cue_status))] };
+  }
+  if (b.registered === false) return { ok: true, keys: [changed ? 'sprayCorrection.done.notRegistered' : 'sprayCorrection.done.nothingToDo'] };
+  return { ok: true, keys: ['sprayCorrection.done.nothingToDo'] };
 }

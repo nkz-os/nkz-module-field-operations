@@ -25,7 +25,7 @@ export function SprayCorrection({ operation, apiBase, t, onSaved }: Props) {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   async function save() {
-    const body = correctionBody(form, reason, stored);
+    const body = correctionBody(form, reason);
     if (typeof body === 'string') {
       setMessage({ text: t(body), ok: false });
       return;
@@ -39,8 +39,7 @@ export function SprayCorrection({ operation, apiBase, t, onSaved }: Props) {
       });
       const answer = await resp.json().catch(() => null);
       const outcome = correctionOutcome(resp.status, answer);
-      const text = outcome.refusal ? `${t(outcome.key)} ${t(outcome.refusal)}` : t(outcome.key);
-      setMessage({ text, ok: outcome.ok });
+      setMessage({ text: outcome.keys.map((k) => t(k)).join(' '), ok: outcome.ok });
       if (outcome.ok) {
         setOpen(false);
         onSaved();

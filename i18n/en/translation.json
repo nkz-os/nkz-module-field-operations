@@ -196,20 +196,31 @@
   },
   "sprayCorrection": {
     "open": "Correct applicator and equipment",
-    "hint": "Only the applicator and the equipment can change after completion. If the treatment is already registered, its CUE record is rebuilt with them.",
+    "hint": "Only the applicator and the equipment can change after completion. If the treatment is already registered, its CUE record is rebuilt and judged again against today's catalogue.",
     "reason": "Reason for the correction",
-    "nothingChanged": "Change the applicator or the equipment first.",
+    "fieldRequired": "Choose the applicator or the equipment.",
     "reasonRequired": "Give the reason for the correction.",
     "done": {
-      "reregistered": "Corrected, and the CUE record was updated.",
+      "reregistered": "Corrected, and the CUE record was rebuilt.",
+      "verdictChanged": "Its legal verdict is now:",
       "notRegistered": "Corrected. The treatment is not registered yet: register it when ready.",
-      "cueRefused": "Corrected, but CUE did not update the record:"
+      "nothingToDo": "Nothing to change: the operation and its CUE record already match.",
+      "retry": "Corrected, but the CUE record could not be rebuilt now. Save again later to retry.",
+      "cueRefused": "Corrected, but CUE did not rebuild the record:"
+    },
+    "verdict": {
+      "valido": "valid",
+      "no_valido": "not valid",
+      "no_validado": "not judged"
     },
     "error": {
       "forbidden": "Only a technical consultant or an administrator can correct a treatment.",
       "invalid_operator": "Choose the applicator from the CUE list.",
       "applicator_needs_master": "Choose the applicator from the CUE list.",
       "not_a_completed_spraying": "Only a completed spraying can be corrected.",
+      "record_withdrawn": "Its CUE record was withdrawn: restore it in the CUE notebook first.",
+      "record_in_submission": "Its CUE record is held by a submission to the administration: it cannot be corrected here.",
+      "cue_unavailable": "CUE could not be reached: nothing was changed. Try again later.",
       "generic": "The correction could not be saved. Try again."
     }
   },
