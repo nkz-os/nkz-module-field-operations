@@ -115,6 +115,25 @@ const en = {
       other: 'Fails a legal rule',
     },
   },
+  sprayCorrection: {
+    open: 'Correct applicator and equipment',
+    hint: 'Only the applicator and the equipment can change after completion. If the treatment is already registered, its CUE record is rebuilt with them.',
+    reason: 'Reason for the correction',
+    nothingChanged: 'Change the applicator or the equipment first.',
+    reasonRequired: 'Give the reason for the correction.',
+    done: {
+      reregistered: 'Corrected, and the CUE record was updated.',
+      notRegistered: 'Corrected. The treatment is not registered yet: register it when ready.',
+      cueRefused: 'Corrected, but CUE did not update the record:',
+    },
+    error: {
+      forbidden: 'Only a technical consultant or an administrator can correct a treatment.',
+      invalid_operator: 'Choose the applicator from the CUE list.',
+      applicator_needs_master: 'Choose the applicator from the CUE list.',
+      not_a_completed_spraying: 'Only a completed spraying can be corrected.',
+      generic: 'The correction could not be saved. Try again.',
+    },
+  },
   sprayLegal: {
     crop: 'Treated crop',
     cropLoading: 'Loading the crops of that day…',
@@ -482,6 +501,25 @@ const es = {
       dosis_legal: 'La dosis supera la máxima autorizada',
       plazo_seguridad: 'No se respeta el plazo de seguridad',
       other: 'No cumple una regla legal',
+    },
+  },
+  sprayCorrection: {
+    open: 'Corregir aplicador y equipo',
+    hint: 'Tras completar solo se pueden cambiar el aplicador y el equipo. Si el tratamiento ya está registrado, su registro de CUE se rehace con ellos.',
+    reason: 'Motivo de la corrección',
+    nothingChanged: 'Cambia antes el aplicador o el equipo.',
+    reasonRequired: 'Indica el motivo de la corrección.',
+    done: {
+      reregistered: 'Corregido, y el registro de CUE se ha actualizado.',
+      notRegistered: 'Corregido. El tratamiento aún no está registrado: regístralo cuando quieras.',
+      cueRefused: 'Corregido, pero CUE no ha actualizado el registro:',
+    },
+    error: {
+      forbidden: 'Solo un asesor técnico o un administrador puede corregir un tratamiento.',
+      invalid_operator: 'Elige el aplicador de la lista de CUE.',
+      applicator_needs_master: 'Elige el aplicador de la lista de CUE.',
+      not_a_completed_spraying: 'Solo se puede corregir una fumigación completada.',
+      generic: 'No se pudo guardar la corrección. Inténtalo de nuevo.',
     },
   },
   sprayLegal: {

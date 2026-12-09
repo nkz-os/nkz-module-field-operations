@@ -19,6 +19,8 @@ import {
 import { buildCompleteBody, dateErrorKey, localDay } from '../lib/completeBody';
 import { canCorrectSensorOperation, SENSOR_OPERATION_MANAGER_ROLES } from '../lib/sensorOperation';
 import { siexRefusalKey, siexRegisterUrl } from '../lib/siexRefusal';
+import { SPRAY_CORRECTION_ROLES } from '../lib/sprayCorrection';
+import { SprayCorrection } from './SprayCorrection';
 import {
   chosenCrop, prepareSprayingBody, proposedStartTime, sprayErrorKey, sprayingMissing,
   type SprayRequired, type StandingCrops,
@@ -862,6 +864,10 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, onC
                     {t(status === 'planned' ? 'planned.hint' : 'form.readOnly')}
                   </p>
                   {sprayShown && <SprayingSummaryView operation={operation} standing={shownCrops} t={t} />}
+                  {sprayShown && auth.hasAnyRole(SPRAY_CORRECTION_ROLES) && (
+                    <SprayCorrection operation={operation as unknown as { id: string } & Record<string, unknown>}
+                      apiBase={API_BASE} t={t} onSaved={onSaved} />
+                  )}
                   {(grade || nForm) && (
                     <dl className="mt-4 space-y-2">
                       {grade && (

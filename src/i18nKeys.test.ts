@@ -77,3 +77,20 @@ describe('planned operation strings', () => {
     });
   }
 });
+
+describe('spraying correction strings', () => {
+  const en = keys((resources.en as Record<string, unknown>).sprayCorrection).sort();
+  it('en has the correction keys', () => expect(en.length).toBe(13));
+  for (const lang of ['es']) {
+    it(`${lang} has every correction key of en`, () => {
+      const res = (resources as Record<string, unknown>)[lang] as Record<string, unknown>;
+      expect(keys(res.sprayCorrection).sort()).toEqual(en);
+    });
+  }
+  it('every message the correction can show has an en string', () => {
+    const outcomes = ['done.reregistered', 'done.notRegistered', 'done.cueRefused', 'nothingChanged', 'reasonRequired',
+      'error.forbidden', 'error.invalid_operator', 'error.applicator_needs_master', 'error.not_a_completed_spraying',
+      'error.generic'];
+    for (const k of outcomes) expect(en).toContain(k);
+  });
+});
