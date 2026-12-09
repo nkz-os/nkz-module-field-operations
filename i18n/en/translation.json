@@ -221,6 +221,7 @@
       "record_withdrawn": "Its CUE record was withdrawn: restore it in the CUE notebook first.",
       "record_in_submission": "Its CUE record is held by a submission to the administration: it cannot be corrected here.",
       "cue_unavailable": "CUE could not be reached: nothing was changed. Try again later.",
+      "legacy_record_link": "Its CUE record is an old one: register the treatment again in CUE first, then correct it.",
       "generic": "The correction could not be saved. Try again."
     }
   },
