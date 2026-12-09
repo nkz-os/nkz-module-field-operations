@@ -163,9 +163,11 @@ async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: boo
 async def correct_spraying_register_fields(operation_id: str, request: Request, body: dict):
     """Correct the applicator and/or the equipment of a completed spraying, then rebuild its CUE record.
 
-    Only these two legal-register fields: a completed spraying is otherwise read-only. When the
-    operation already has a record, CUE replaces it (``reemplazar``) so its legal copy reads the
-    corrected values. A CUE refusal leaves the correction in place; calling again retries the replace.
+    Only these two legal-register fields, and only to set or replace them (no removal): a completed
+    spraying is otherwise read-only. Before writing anything, the CUE record is read: one withdrawn or
+    held by a submission is refused, nothing written. A call that changes nothing and finds the record
+    already matching the operation writes nothing. When the record differs from the operation (a
+    previous rebuild failed), calling again rebuilds it; after a success it does not.
     """
     tenant_id = _get_tenant(request)
     from .operations import _get_user_id, _log_with, _resolve_actor
@@ -195,48 +197,91 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
         raise HTTPException(409, {"code": "not_a_completed_spraying",
                                   "detail": "Only a completed spraying can have its register fields corrected"})
 
-    by, at = _get_user_id(request), datetime.now(timezone.utc).isoformat()
-    update: dict = {}
-    log_entity = entity
-    if machine:
-        update["machine"] = {"type": "Property", "value": machine}
-        log_entity = {"modificationLog": _log_with(log_entity, {
-            "field": "machine", "old": _machine_id(entity.get("machine", {}).get("value")) or None,
-            "new": machine[0]["idmachine"], "by": by, "at": at,
-            "method": "manual_correction", "reason": reason.strip()})}
-    if ref:
-        update["hasOperator"] = {"type": "Relationship", "object": ref}
-        old = entity.get("hasOperator")
-        log_entity = {"modificationLog": _log_with(log_entity, {
-            "field": "hasOperator", "old": (old or {}).get("object") if isinstance(old, dict) else None,
-            "new": ref, "by": by, "at": at, "method": "manual_correction", "reason": reason.strip()})}
-    update["modificationLog"] = log_entity["modificationLog"]
-    update_entity_attrs(tenant_id, operation_id, update)
-    logger.info("spray-correction: register fields corrected tenant=%s operation=%s fields=%s",
-                tenant_id, operation_id, sorted(k for k in update if k != "modificationLog"))
+    stored_machine = _machine_id((entity.get("machine") or {}).get("value")) or ""
+    stored_ref = _relationship_object(entity.get("hasOperator"))
+    changes = {}
+    if machine and machine[0]["idmachine"] != stored_machine:
+        changes["machine"] = (stored_machine or None, machine[0]["idmachine"])
+    if ref and ref != stored_ref:
+        changes["hasOperator"] = (stored_ref or None, ref)
 
-    if not _has_record(entity):
-        return {"operation_id": operation_id, "corrected": True, "reregistered": False, "registered": False}
-    corrected = {**entity, **update}
-    resp = await _post_record(tenant_id, corrected, get_entity, replace=True)
+    record = _relationship_object(entity.get("workRecord"))
+    state = await _record_state(tenant_id, record) if record else None
+    if state is not None:
+        if state.get("estado") == "anulado":
+            raise HTTPException(409, {"code": "record_withdrawn", "detail": "The CUE record was withdrawn"})
+        if state.get("bloqueo_envio"):
+            raise HTTPException(409, {"code": "record_in_submission", "estado_envio": state["bloqueo_envio"],
+                                      "detail": "A submission to the administration holds the CUE record"})
+    registered = state is not None or bool(_relationship_object(entity.get("siexRecordRef")))
+
+    after_machine = changes["machine"][1] if "machine" in changes else stored_machine
+    after_ref = changes["hasOperator"][1] if "hasOperator" in changes else stored_ref
+    # The record lags the operation when a change is made now or a previous rebuild did not land.
+    rebuild = registered and (bool(changes) or state is None
+                              or (state.get("aplicador_ref") or "") != after_ref
+                              or (state.get("equipo_roma") or "") != after_machine)
+    result = {"operation_id": operation_id, "changed": sorted(changes), "registered": registered}
+    if changes:
+        update: dict = {}
+        if "machine" in changes:
+            update["machine"] = {"type": "Property", "value": machine}
+        if "hasOperator" in changes:
+            update["hasOperator"] = {"type": "Relationship", "object": ref}
+        first = sorted(changes)[0]
+        entry = {"field": first, "old": changes[first][0], "new": changes[first][1],
+                 "by": _get_user_id(request), "at": datetime.now(timezone.utc).isoformat(),
+                 "method": "manual_correction", "reason": reason.strip()}
+        if len(changes) > 1:
+            entry["fields"] = {k: {"old": old, "new": new} for k, (old, new) in sorted(changes.items())}
+        update["modificationLog"] = _log_with(entity, entry)
+        update_entity_attrs(tenant_id, operation_id, update)
+        logger.info("spray-correction: register fields corrected tenant=%s operation=%s fields=%s",
+                    tenant_id, operation_id, sorted(changes))
+        entity = {**entity, **update}
+
+    if not rebuild:
+        return {**result, "reregistered": False}
+    try:
+        resp = await _post_record(tenant_id, entity, get_entity, replace=True)
+    except httpx.HTTPError as exc:
+        logger.warning("spray-correction: CUE unreachable for the rebuild tenant=%s operation=%s: %s",
+                       tenant_id, operation_id, exc)
+        return {**result, "reregistered": False, "retry": True}
     if resp.status_code in _CUE_REFUSALS:
-        logger.warning("spray-correction: CUE refused the replace tenant=%s operation=%s status=%s",
+        logger.warning("spray-correction: CUE refused the rebuild tenant=%s operation=%s status=%s",
                        tenant_id, operation_id, resp.status_code)
-        return {"operation_id": operation_id, "corrected": True, "reregistered": False, "registered": True,
-                "cue_status": resp.status_code, "cue_error": _cue_error(resp)}
+        return {**result, "reregistered": False, "cue_status": resp.status_code, "cue_error": _cue_error(resp)}
     if resp.status_code not in (200, 201):
-        raise HTTPException(502, f"CUE re-registration failed after the correction was saved: {resp.text}")
-    return {"operation_id": operation_id, "corrected": True, "reregistered": True, "registered": True,
-            "siex_id": resp.json().get("id", "")}
+        logger.warning("spray-correction: CUE failed the rebuild tenant=%s operation=%s status=%s",
+                       tenant_id, operation_id, resp.status_code)
+        return {**result, "reregistered": False, "retry": True}
+    answer = resp.json()
+    # The rebuild judges the whole treatment again against today's catalogue: the verdict may change.
+    return {**result, "reregistered": True, "siex_id": answer.get("id", ""),
+            "validacion_antes": (state or {}).get("validacion_estado"),
+            "validacion_despues": answer.get("validacion_estado"), "faltan": answer.get("faltan", [])}
 
 
-def _has_record(entity: dict) -> bool:
-    """Whether the operation is linked to a CUE record (official workRecord or the transition siexRecordRef)."""
-    for key in ("workRecord", "siexRecordRef"):
-        link = entity.get(key)
-        if isinstance(link, dict) and link.get("object"):
-            return True
-    return False
+async def _record_state(tenant_id: str, record_urn: str) -> Optional[dict]:
+    """What CUE holds for a record (state, submission lock, applicator, equipment); None when CUE does not
+    know it. Read before any write: an unreachable CUE refuses the correction (502), nothing written."""
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(f"{_CUE}/registros/{record_urn}/estado", headers=_cue_headers(tenant_id))
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, {"code": "cue_unavailable", "detail": str(exc)})
+    if resp.status_code == 404:
+        return None
+    if resp.status_code != 200:
+        raise HTTPException(502, {"code": "cue_unavailable", "detail": f"CUE answered {resp.status_code}"})
+    return resp.json()
+
+
+def _relationship_object(attr) -> str:
+    if isinstance(attr, dict):
+        return str(attr.get("object") or "").strip()
+    return ""
 
 
 def _empty(raw) -> bool:

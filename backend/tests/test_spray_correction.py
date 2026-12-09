@@ -1,6 +1,7 @@
 """Correct the applicator and equipment of a completed spraying, then rebuild its CUE record."""
 from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 import app.api.cue_bridge as cb
@@ -11,10 +12,11 @@ PATH = f"/api/field-operations/cue/operations/{OP}/spray-correction"
 H = {"X-User-ID": "u1", "X-Tenant-ID": "acme", "X-User-Roles": "field_manager"}
 FARMER = {"X-User-ID": "u2", "X-Tenant-ID": "acme", "X-User-Roles": "Farmer"}
 REF = "urn:nkz:cue:acme:aplicador:7"
+OLD_REF = "urn:nkz:cue:acme:aplicador:3"
 RECORD = "urn:ngsi-ld:AgriPhytosanitary:acme:op1"
 
 
-def _op(status="completed", op_type="spraying", record=True, **extra):
+def _op(status="completed", op_type="spraying", record=True, machine=None, operator=None, **extra):
     entity = {
         "id": OP,
         "hasAgriParcel": {"type": "Relationship", "object": "urn:ngsi-ld:AgriParcel:acme:p1"},
@@ -25,8 +27,19 @@ def _op(status="completed", op_type="spraying", record=True, **extra):
     }
     if record:
         entity["workRecord"] = {"type": "Relationship", "object": RECORD}
+    if machine:
+        entity["machine"] = {"type": "Property", "value": {"idmachine": machine}}  # one-item list, collapsed
+    if operator:
+        entity["hasOperator"] = {"type": "Relationship", "object": operator}
     entity.update(extra)
     return entity
+
+
+def _state(**over):
+    st = {"id": RECORD, "estado": "vigente", "version": 1, "bloqueo_envio": None,
+          "validacion_estado": "valido", "aplicador_ref": None, "equipo_roma": None}
+    st.update(over)
+    return st
 
 
 class _Resp:
@@ -37,7 +50,7 @@ class _Resp:
         return self._p
 
 
-def _cue(status=200, payload=None):
+def _cue(state=(200, None), post=(200, None), post_raises=False, get_raises=False):
     calls = []
 
     class _Client:
@@ -50,15 +63,24 @@ def _cue(status=200, payload=None):
         async def __aexit__(self, *a):
             return False
 
+        async def get(self, url, params=None, headers=None):
+            calls.append(("GET", url, None, headers))
+            if get_raises:
+                raise httpx.ConnectTimeout("timeout")
+            return _Resp(state[0], state[1] if state[1] is not None else _state())
+
         async def post(self, url, json=None, headers=None):
-            calls.append((url, json, headers))
-            return _Resp(status, payload if payload is not None else {"id": RECORD})
+            calls.append(("POST", url, json, headers))
+            if post_raises:
+                raise httpx.ReadTimeout("timeout")
+            return _Resp(post[0], post[1] if post[1] is not None else
+                         {"id": RECORD, "validacion_estado": "no_valido", "faltan": []})
 
     return _Client, calls
 
 
-def _post(body, entity, headers=H, cue_status=200, cue_payload=None):
-    client_cls, calls = _cue(cue_status, cue_payload)
+def _post(body, entity, headers=H, **cue):
+    client_cls, calls = _cue(**cue)
     with patch.object(cb.httpx, "AsyncClient", client_cls), \
          patch("app.orion_ops.get_entity", return_value=entity), \
          patch("app.orion_ops.update_entity_attrs", return_value={}) as upd:
@@ -66,32 +88,44 @@ def _post(body, entity, headers=H, cue_status=200, cue_payload=None):
     return r, upd, calls
 
 
-def test_corrects_both_fields_logs_them_and_replaces_the_record():
-    r, upd, calls = _post({"machine": " ROMA-9 ", "hasOperator": REF, "reason": "wrong sprayer"},
-                          _op(machine={"type": "Property", "value": {"idmachine": "ROMA-1"}}))
+def _posts(calls):
+    return [c for c in calls if c[0] == "POST"]
+
+
+# --- set or replace, then rebuild ------------------------------------------------------------------
+
+def test_adds_an_absent_applicator_and_rebuilds_the_record():
+    r, upd, calls = _post({"hasOperator": REF, "reason": "was missing"}, _op(machine="ROMA-1"),
+                          state=(200, _state(equipo_roma="ROMA-1")))
     assert r.status_code == 200, r.text
-    assert r.json()["reregistered"] is True and r.json()["siex_id"] == RECORD
+    body = r.json()
+    assert body["changed"] == ["hasOperator"] and body["reregistered"] is True
+    # The rebuild judges the treatment again: the verdict before and after is returned.
+    assert (body["validacion_antes"], body["validacion_despues"]) == ("valido", "no_valido")
+    attrs = upd.call_args.args[2]
+    assert attrs["hasOperator"] == {"type": "Relationship", "object": REF}
+    assert "machine" not in attrs and "status" not in attrs
+    [entry] = attrs["modificationLog"]["value"]
+    assert (entry["field"], entry["old"], entry["new"]) == ("hasOperator", None, REF)
+    assert entry["by"] == "u1" and entry["method"] == "manual_correction" and entry["reason"] == "was missing"
+    assert "fields" not in entry
+    get, post = calls
+    assert get[1].endswith(f"/api/modules/cue/registros/{RECORD}/estado")
+    assert post[1].endswith("/api/modules/cue/tratamientos")
+    assert post[2]["reemplazar"] is True and post[2]["operation_id"] == OP
+    assert "aplicador" not in post[2] and "aplicador_id" not in post[2]
+    assert post[3]["X-Internal-Service-Secret"] == cb.INTERNAL_SERVICE_SECRET
+
+
+def test_replaces_both_in_one_log_entry():
+    r, upd, _ = _post({"machine": " ROMA-9 ", "hasOperator": REF, "reason": "wrong sprayer"},
+                      _op(machine="ROMA-1", operator=OLD_REF),
+                      state=(200, _state(aplicador_ref=OLD_REF, equipo_roma="ROMA-1")))
+    assert r.json()["changed"] == ["hasOperator", "machine"] and r.json()["reregistered"] is True
     attrs = upd.call_args.args[2]
     assert attrs["machine"] == {"type": "Property", "value": [{"idmachine": "ROMA-9"}]}
-    assert attrs["hasOperator"] == {"type": "Relationship", "object": REF}
-    assert "status" not in attrs and "productName" not in attrs
-    log = attrs["modificationLog"]["value"]
-    assert [e["field"] for e in log] == ["machine", "hasOperator"]
-    assert log[0]["old"] == "ROMA-1" and log[0]["new"] == "ROMA-9"
-    assert log[1]["old"] is None and log[1]["new"] == REF
-    assert all(e["by"] == "u1" and e["method"] == "manual_correction" and e["reason"] == "wrong sprayer" for e in log)
-    url, payload, headers = calls[-1]
-    assert url.endswith("/api/modules/cue/tratamientos")
-    assert payload["reemplazar"] is True and payload["operation_id"] == OP
-    assert "aplicador" not in payload
-    assert headers["X-Internal-Service-Secret"] == cb.INTERNAL_SERVICE_SECRET
-
-
-def test_only_the_equipment_leaves_the_applicator_untouched():
-    r, upd, _ = _post({"machine": "ROMA-9", "reason": "x"}, _op())
-    assert r.status_code == 200
-    attrs = upd.call_args.args[2]
-    assert "hasOperator" not in attrs and attrs["machine"]["value"] == [{"idmachine": "ROMA-9"}]
+    [entry] = attrs["modificationLog"]["value"]
+    assert entry["fields"] == {"hasOperator": {"old": OLD_REF, "new": REF}, "machine": {"old": "ROMA-1", "new": "ROMA-9"}}
 
 
 def test_keeps_previous_log_entries():
@@ -104,32 +138,94 @@ def test_keeps_previous_log_entries():
 def test_without_a_record_it_only_corrects():
     r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(record=False))
     assert r.status_code == 200
-    assert r.json() == {"operation_id": OP, "corrected": True, "reregistered": False, "registered": False}
+    assert r.json() == {"operation_id": OP, "changed": ["hasOperator"], "registered": False, "reregistered": False}
     upd.assert_called_once()
     assert calls == []
 
 
-def test_transition_link_counts_as_a_record():
-    entity = _op(record=False, siexRecordRef={"type": "Relationship", "object": "urn:ngsi-ld:AgriPest:acme:op1"})
-    r, _, calls = _post({"hasOperator": REF, "reason": "x"}, entity)
-    assert r.json()["reregistered"] is True and len(calls) == 1
+def test_a_record_cue_does_not_know_is_no_record():
+    r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(), state=(404, {"estado": "desconocido"}))
+    assert r.json()["registered"] is False and r.json()["reregistered"] is False
+    upd.assert_called_once()
+    assert _posts(calls) == []
 
 
-def test_a_cue_refusal_keeps_the_correction_and_reports_it():
-    refusal = {"error": "record_in_submission"}
-    r, upd, _ = _post({"hasOperator": REF, "reason": "x"}, _op(), cue_status=409, cue_payload=refusal)
+# --- idempotency -----------------------------------------------------------------------------------
+
+def test_same_values_and_a_matching_record_write_nothing():
+    r, upd, calls = _post({"hasOperator": REF, "machine": "ROMA-1", "reason": "x"}, _op(machine="ROMA-1", operator=REF),
+                          state=(200, _state(aplicador_ref=REF, equipo_roma="ROMA-1")))
+    assert r.status_code == 200
+    assert r.json() == {"operation_id": OP, "changed": [], "registered": True, "reregistered": False}
+    upd.assert_not_called()
+    assert _posts(calls) == []
+
+
+def test_same_values_but_a_lagging_record_rebuild_it_only():
+    # A previous rebuild failed: the operation holds the correction, the record does not.
+    r, upd, calls = _post({"hasOperator": REF, "reason": "retry"}, _op(machine="ROMA-1", operator=REF),
+                          state=(200, _state(aplicador_ref=None, equipo_roma="ROMA-1")))
+    assert r.json()["changed"] == [] and r.json()["reregistered"] is True
+    upd.assert_not_called()
+    assert len(_posts(calls)) == 1
+
+
+# --- refused before any write ----------------------------------------------------------------------
+
+def test_a_withdrawn_record_is_refused_nothing_written():
+    r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(), state=(200, _state(estado="anulado")))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "record_withdrawn"
+    upd.assert_not_called()
+    assert _posts(calls) == []
+
+
+def test_a_record_held_by_a_submission_is_refused_nothing_written():
+    r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(), state=(200, _state(bloqueo_envio="firmado")))
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "record_in_submission" and r.json()["detail"]["estado_envio"] == "firmado"
+    upd.assert_not_called()
+    assert _posts(calls) == []
+
+
+def test_cue_unreachable_before_writing_is_502_nothing_written():
+    for cue in ({"get_raises": True}, {"state": (503, {})}):
+        r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(), **cue)
+        assert r.status_code == 502 and r.json()["detail"]["code"] == "cue_unavailable"
+        upd.assert_not_called()
+        assert _posts(calls) == []
+
+
+# --- the rebuild fails after the correction is saved -----------------------------------------------
+
+def test_a_cue_refusal_of_the_rebuild_keeps_the_correction_and_says_why():
+    refusal = {"error": "operation_date_missing"}
+    r, upd, _ = _post({"hasOperator": REF, "reason": "x"}, _op(), post=(422, refusal))
     assert r.status_code == 200
     body = r.json()
-    assert body["corrected"] is True and body["reregistered"] is False
-    assert body["cue_status"] == 409 and body["cue_error"] == refusal
+    assert body["reregistered"] is False and body["cue_status"] == 422 and body["cue_error"] == refusal
     upd.assert_called_once()
 
 
-def test_a_cue_failure_is_502_after_saving():
-    r, upd, _ = _post({"hasOperator": REF, "reason": "x"}, _op(), cue_status=500, cue_payload={})
-    assert r.status_code == 502
-    upd.assert_called_once()
+def test_a_transient_rebuild_failure_asks_for_a_retry():
+    for cue in ({"post": (500, {})}, {"post_raises": True}):
+        r, upd, _ = _post({"hasOperator": REF, "reason": "x"}, _op(), **cue)
+        assert r.status_code == 200
+        assert r.json()["reregistered"] is False and r.json()["retry"] is True
+        upd.assert_called_once()
 
+
+# --- the bridge body is otherwise unchanged --------------------------------------------------------
+
+def test_the_record_body_no_longer_carries_the_recording_user():
+    entity = _op(operator=REF)
+    entity["operator"] = {"type": "Property", "value": "6f1c2a9e-0000-4000-8000-000000000001"}
+    payload = cb._build_siex_payload(entity)
+    assert "aplicador" not in payload
+    assert set(payload) == {"operation_id", "parcela_id", "nombre", "producto_ropo", "dosis", "unidad_dosis", "plaga",
+                            "equipo", "fecha", "validar", "metodo_aplicacion", "velocidad_viento", "observaciones"}
+
+
+# --- refusals of the request -----------------------------------------------------------------------
 
 def test_plain_user_is_403_before_reading():
     r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(), headers=FARMER)
@@ -144,8 +240,8 @@ def test_reason_is_required():
     upd.assert_not_called()
 
 
-def test_one_field_is_required():
-    r, upd, _ = _post({"machine": " ", "reason": "x"}, _op())
+def test_one_field_is_required_and_empty_never_removes():
+    r, upd, _ = _post({"machine": " ", "hasOperator": "", "reason": "x"}, _op(machine="ROMA-1", operator=REF))
     assert r.status_code == 400
     upd.assert_not_called()
 
