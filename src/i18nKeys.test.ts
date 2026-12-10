@@ -100,7 +100,8 @@ describe('spraying correction strings', () => {
 describe('parcel and table strings', () => {
   for (const group of ['parcel', 'table'] as const) {
     it(`es has every ${group} key of en`, () => {
-      expect(keys((resources.es as any)[group]).sort()).toEqual(keys((resources.en as any)[group]).sort());
+      const { en, es } = resources as Record<string, any>;
+      expect(keys(es[group]).sort()).toEqual(keys(en[group]).sort());
     });
   }
 });
