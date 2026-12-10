@@ -1,5 +1,6 @@
 """Bridge to nkz-module-cue for SIEX product validation and registration."""
 import logging
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -9,6 +10,7 @@ from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET
 from ..orion_ops import get_entity
 from ..services.cue_client import list_products
 from ..services.pesticide_validation import crop_identity
+from ..services.record_types import RecordError, operator_ref, spray_equipment
 from ..services.spray_time import SprayTimeError, is_user_time, operation_day, parcel_zone
 
 logger = logging.getLogger(__name__)
@@ -128,11 +130,7 @@ async def register_in_siex(operation_id: str, request: Request):
     if op_type not in ("spraying", "fertilization"):
         raise HTTPException(400, f"SIEX registration only for spraying/fertilization, not {op_type}")
 
-    payload = _build_siex_payload(entity, _parcel_zone_for(tenant_id, entity, get_entity))
-    endpoint = f"{_CUE}/tratamientos" if op_type == "spraying" else f"{_CUE}/fertilizaciones"
-
-    async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.post(endpoint, json=payload, headers=_cue_headers(tenant_id))
+    resp = await _post_record(tenant_id, entity, get_entity, replace=False)
     if resp.status_code in _CUE_REFUSALS:
         # CUE refused the record (invalid treatment, withdrawn record, operation not
         # completed, one product per operation...): pass its answer through.
@@ -148,6 +146,206 @@ async def register_in_siex(operation_id: str, request: Request):
         })
 
     return {"siex_id": siex_id, "operation_id": operation_id}
+
+
+async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: bool):
+    """POST the record of one completed spraying or fertilization to CUE; ``replace`` rebuilds an existing one."""
+    op_type = entity.get("operationType", {}).get("value", "")
+    payload = _build_siex_payload(entity, _parcel_zone_for(tenant_id, entity, get_entity))
+    if replace:
+        payload["reemplazar"] = True
+    endpoint = f"{_CUE}/tratamientos" if op_type == "spraying" else f"{_CUE}/fertilizaciones"
+    async with httpx.AsyncClient(timeout=10) as client:
+        return await client.post(endpoint, json=payload, headers=_cue_headers(tenant_id))
+
+
+@router.post("/operations/{operation_id}/spray-correction")
+async def correct_spraying_register_fields(operation_id: str, request: Request, body: dict):
+    """Correct the applicator and/or the equipment of a completed spraying, then rebuild its CUE record.
+
+    Only these two legal-register fields, and only to set or replace them (no removal): a completed
+    spraying is otherwise read-only. Before writing anything, CUE is asked for the record (linked, or
+    the one it would keep for this operation) and whether the applicator is in its master: an applicator
+    it does not know, a record withdrawn, held by a submission or of another operation, a legacy link,
+    an unreachable CUE or an incomplete answer are refused, nothing written. A call that changes nothing
+    and finds the record already holding what a rebuild would give writes nothing; when the record lags
+    (a previous rebuild failed), calling again rebuilds it.
+
+    Known limits: a submission signed between the read and the rebuild leaves the correction on the
+    operation and CUE refusing the rebuild (cue_status 409; CUE re-checks under lock, the legal copy
+    stays as it was). Two concurrent corrections may keep only one log entry.
+    """
+    tenant_id = _get_tenant(request)
+    from .operations import _get_user_id, _log_with, _resolve_actor
+    if _resolve_actor(_get_roles(request)) not in ("field_manager", "tenant_admin"):
+        raise HTTPException(403, "Only field_manager or tenant_admin can correct a spraying register")
+
+    reason = body.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise HTTPException(400, "reason is required")
+    try:
+        if not _empty(body.get("applicatorRopo")):
+            raise RecordError("applicator_needs_master",
+                              "applicatorRopo is replaced by hasOperator (CUE applicator master)")
+        machine = spray_equipment(body.get("machine"))
+        ref = operator_ref(body.get("hasOperator"))
+    except RecordError as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+    if not machine and not ref:
+        raise HTTPException(400, "machine or hasOperator is required")
+
+    from ..orion_ops import get_entity, update_entity_attrs
+    entity = get_entity(tenant_id, operation_id)
+    if not entity:
+        raise HTTPException(404, f"Operation not found: {operation_id}")
+    if (entity.get("operationType", {}).get("value") != "spraying"
+            or entity.get("status", {}).get("value") != "completed"):
+        raise HTTPException(409, {"code": "not_a_completed_spraying",
+                                  "detail": "Only a completed spraying can have its register fields corrected"})
+
+    stored_machine = _stored_machine(entity)
+    stored_ref = _relationship_object(entity.get("hasOperator"))
+    changes = {}
+    if machine and machine[0]["idmachine"] != stored_machine:
+        changes["machine"] = (stored_machine or None, machine[0]["idmachine"])
+    if ref and ref != stored_ref:
+        changes["hasOperator"] = (stored_ref or None, ref)
+    after_machine = changes["machine"][1] if "machine" in changes else stored_machine
+    after_ref = changes["hasOperator"][1] if "hasOperator" in changes else stored_ref
+
+    if not _relationship_object(entity.get("workRecord")) and _relationship_object(entity.get("siexRecordRef")):
+        # A legacy link: its record state cannot be read before writing, so nothing is written.
+        raise HTTPException(409, {"code": "legacy_record_link",
+                                  "detail": "The operation links a legacy CUE record: register it again first"})
+    # Read even without a link: the link is written after CUE answers, so a record may exist unlinked.
+    record = _relationship_object(entity.get("workRecord")) or _record_urn_for(operation_id)
+    status, state = await _record_state(tenant_id, record, after_ref or None)
+    if after_ref and "aplicador_propuesto_valido" not in state:
+        raise HTTPException(502, {"code": "cue_unavailable", "detail": "CUE did not check the applicator"})
+    ref_valid = bool(after_ref) and state.get("aplicador_propuesto_valido") is True
+    if "hasOperator" in changes and not ref_valid:
+        raise HTTPException(422, {"code": "applicator_not_in_master",
+                                  "detail": "hasOperator names no applicator of this tenant's CUE master"})
+    registered = status == 200
+    if registered:
+        if any(k not in state for k in _STATE_KEYS):
+            raise HTTPException(502, {"code": "cue_unavailable", "detail": "CUE answered an incomplete record state"})
+        if state.get("operation_id") and state["operation_id"] != operation_id:
+            raise HTTPException(409, {"code": "record_mismatch", "detail": "The linked CUE record is another operation's"})
+        if state["estado"] == "anulado":
+            raise HTTPException(409, {"code": "record_withdrawn", "detail": "The CUE record was withdrawn"})
+        if state["bloqueo_envio"]:
+            raise HTTPException(409, {"code": "record_in_submission", "estado_envio": state["bloqueo_envio"],
+                                      "detail": "A submission to the administration holds the CUE record"})
+
+    # What CUE will record once rebuilt: the operation's applicator when it names one of the master,
+    # else CUE keeps the one it has; the operation's equipment (machine, else the legacy names).
+    expected_ref = after_ref if ref_valid else (state.get("aplicador_ref") or "")
+    # The record lags the operation when a change is made now or a previous rebuild did not land.
+    rebuild = registered and (bool(changes)
+                              or (state.get("aplicador_ref") or "") != expected_ref
+                              or str(state.get("equipo_roma") or "").strip() != after_machine)
+    if (rebuild and after_ref and not ref_valid and state.get("aplicador_ref")
+            and after_ref.startswith(f"urn:nkz:cue:{tenant_id}:aplicador:")):
+        # The operation names an applicator of this tenant that the master does not have: rebuilding
+        # would drop the one the record holds. Nothing is written until a known one is chosen.
+        raise HTTPException(422, {"code": "applicator_not_in_master",
+                                  "detail": "The operation's applicator is not in this tenant's CUE master"})
+    result = {"operation_id": operation_id, "changed": sorted(changes), "registered": registered}
+    if changes:
+        update: dict = {}
+        if "machine" in changes:
+            update["machine"] = {"type": "Property", "value": machine}
+        if "hasOperator" in changes:
+            update["hasOperator"] = {"type": "Relationship", "object": ref}
+        first = sorted(changes)[0]
+        entry = {"field": first, "old": changes[first][0], "new": changes[first][1],
+                 "by": _get_user_id(request), "at": datetime.now(timezone.utc).isoformat(),
+                 "method": "manual_correction", "reason": reason.strip()}
+        if len(changes) > 1:
+            entry["fields"] = {k: {"old": old, "new": new} for k, (old, new) in sorted(changes.items())}
+        update["modificationLog"] = _log_with(entity, entry)
+        update_entity_attrs(tenant_id, operation_id, update)
+        logger.info("spray-correction: register fields corrected tenant=%s operation=%s fields=%s",
+                    tenant_id, operation_id, sorted(changes))
+        entity = {**entity, **update}
+
+    if not rebuild:
+        return {**result, "reregistered": False}
+    try:
+        resp = await _post_record(tenant_id, entity, get_entity, replace=True)
+    except httpx.HTTPError as exc:
+        logger.warning("spray-correction: CUE unreachable for the rebuild tenant=%s operation=%s: %s",
+                       tenant_id, operation_id, exc)
+        return {**result, "reregistered": False, "retry": True}
+    if resp.status_code in _CUE_REFUSALS or resp.status_code in (401, 403):
+        # A decision of CUE, or a configuration fault: retrying the same call would not change it.
+        logger.warning("spray-correction: CUE refused the rebuild tenant=%s operation=%s status=%s",
+                       tenant_id, operation_id, resp.status_code)
+        return {**result, "reregistered": False, "cue_status": resp.status_code, "cue_error": _cue_error(resp)}
+    try:
+        answer = resp.json() if resp.status_code in (200, 201) else None
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        logger.warning("spray-correction: CUE failed the rebuild tenant=%s operation=%s status=%s",
+                       tenant_id, operation_id, resp.status_code)
+        return {**result, "reregistered": False, "retry": True}
+    # The rebuild judges the whole treatment again against today's catalogue: the verdict may change.
+    return {**result, "reregistered": True, "siex_id": answer.get("id", ""),
+            "validacion_antes": state.get("validacion_estado"),
+            "validacion_despues": answer.get("validacion_estado"), "faltan": answer.get("faltan", [])}
+
+
+# Keys a CUE that knows the correction contract answers for an existing record; any missing = refuse.
+_STATE_KEYS = ("estado", "bloqueo_envio", "aplicador_ref", "equipo_roma", "validacion_estado")
+
+
+async def _record_state(tenant_id: str, record_urn: str, proposed_ref: Optional[str]) -> tuple[int, dict]:
+    """What CUE holds for a record (state, submission lock, applicator, equipment) and whether the proposed
+    applicator is in its master: (200 | 404, answer). Read before any write: an unreachable CUE refuses
+    the correction (502), nothing written."""
+    params = {"aplicador": proposed_ref} if proposed_ref else None
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(f"{_CUE}/registros/{record_urn}/estado", params=params,
+                                    headers=_cue_headers(tenant_id))
+        answer = resp.json() if resp.status_code in (200, 404) else None
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(502, {"code": "cue_unavailable", "detail": str(exc)})
+    if not isinstance(answer, dict):
+        raise HTTPException(502, {"code": "cue_unavailable", "detail": f"CUE answered {resp.status_code}"})
+    return resp.status_code, answer
+
+
+def _record_urn_for(operation_id: str) -> str:
+    """The phytosanitary record CUE keeps for an operation: same id, record type (CUE derives it so)."""
+    return operation_id.replace("urn:ngsi-ld:AgriParcelOperation:", "urn:ngsi-ld:AgriPhytosanitary:", 1)
+
+
+def _stored_machine(entity: dict) -> str:
+    """The equipment the operation holds, read as CUE reads it: ``machine``, else the legacy names."""
+    def val(name):
+        value = entity.get(name)
+        while isinstance(value, dict):  # as CUE unwraps: @value, value, object
+            inner = next((value[k] for k in ("@value", "value", "object") if k in value), None)
+            if inner is None:
+                break
+            value = inner
+        return value
+    # The first non-empty value in CUE's order, even a blank text or a number: CUE records that one.
+    legacy = val("equipmentRoma") or val("equipmentRef")
+    return _machine_id(val("machine")) or (str(legacy).strip() if legacy and not isinstance(legacy, dict) else "")
+
+
+def _relationship_object(attr) -> str:
+    if isinstance(attr, dict):
+        return str(attr.get("object") or "").strip()
+    return ""
+
+
+def _empty(raw) -> bool:
+    return raw is None or (isinstance(raw, str) and not raw.strip())
 
 
 def _parcel_zone_for(tenant_id: str, entity: dict, get_entity):
@@ -237,7 +435,6 @@ def _build_siex_payload(entity: dict, zone=None) -> dict:
             "plaga": val("target", "") or val("targetPest", ""),
             # `machine` (Agrifood term) is what the form writes; equipmentRef is legacy.
             "equipo": _machine_id(val("machine")) or val("equipmentRef", ""),
-            "aplicador": val("operator", ""),
             "fecha": fecha,
             # TRANSITION: a CUE that builds the record from this body validates it
             # without the crop and would refuse every treatment; the current CUE
