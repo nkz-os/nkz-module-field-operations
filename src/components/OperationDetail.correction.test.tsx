@@ -17,7 +17,7 @@ const spraying = (status: string): Operation => ({
 } as unknown as Operation);
 const page = (o: Operation, granted: string[]) => {
   roles.granted = granted;
-  return renderToStaticMarkup(<OperationDetail operation={o} onClose={() => {}} onSaved={() => {}} />);
+  return renderToStaticMarkup(<OperationDetail parcel="North field" operation={o} onClose={() => {}} onSaved={() => {}} />);
 };
 
 describe('OperationDetail: correcting a completed spraying', () => {

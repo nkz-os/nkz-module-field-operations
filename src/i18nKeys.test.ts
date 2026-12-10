@@ -96,3 +96,12 @@ describe('spraying correction strings', () => {
     for (const k of outcomes) expect(en).toContain(k);
   });
 });
+
+describe('parcel and table strings', () => {
+  for (const group of ['parcel', 'table'] as const) {
+    it(`es has every ${group} key of en`, () => {
+      const { en, es } = resources as Record<string, any>;
+      expect(keys(es[group]).sort()).toEqual(keys(en[group]).sort());
+    });
+  }
+});

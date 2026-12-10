@@ -37,6 +37,8 @@ import type { Operation } from './OperationCard';
 
 interface OperationDetailProps {
   operation: Operation;
+  /** The parcel to show, already in words. */
+  parcel: string;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -484,7 +486,7 @@ function ExtrapolatePreview({
 }
 
 // ─── Main OperationDetail modal ───────────────────────────────────────────────
-const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, onClose, onSaved }) => {
+const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, parcel, onClose, onSaved }) => {
   const { t } = useTranslation('field-operations');
   // Started here: the same detail goes on as work in progress, with the start the API wrote.
   const [startedHere, setStartedHere]           = useState<string | null>(null);
@@ -750,6 +752,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, onC
             <h2 className="text-nkz-text-primary font-bold text-base">
               {t(`operationTypes.${opType}`)}
             </h2>
+            <p id="operation-parcel" className="text-sm text-nkz-text-primary mt-0.5">📍 {parcel}</p>
             <p className="text-xs text-nkz-text-muted mt-0.5">
               {operation.workOrder?.value ?? '—'}
             </p>

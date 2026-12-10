@@ -1,9 +1,11 @@
 import React from 'react';
 import { useTranslation } from '@nekazari/sdk';
-import type { Operation } from './OperationCard';
+import { productOf, type Operation } from './OperationCard';
 
 interface OperationsTableProps {
   operations: Operation[];
+  /** The parcel to show for an operation, already in words. */
+  parcelOf: (op: Operation) => string;
   onSelectOperation: (op: Operation) => void;
 }
 
@@ -32,7 +34,7 @@ function formatDate(val: unknown): string {
   catch { return String(iso).slice(0, 10); }
 }
 
-const OperationsTable: React.FC<OperationsTableProps> = ({ operations, onSelectOperation }) => {
+const OperationsTable: React.FC<OperationsTableProps> = ({ operations, parcelOf, onSelectOperation }) => {
   const { t } = useTranslation('field-operations');
 
   return (
@@ -42,6 +44,7 @@ const OperationsTable: React.FC<OperationsTableProps> = ({ operations, onSelectO
           <tr className="border-b border-nkz-border text-nkz-text-muted uppercase tracking-wide">
             <th className="text-left py-2 px-2 font-medium">{t('table.date')}</th>
             <th className="text-left py-2 px-2 font-medium">{t('table.type')}</th>
+            <th className="text-left py-2 px-2 font-medium">{t('table.parcel')}</th>
             <th className="text-left py-2 px-2 font-medium">{t('table.workOrder')}</th>
             <th className="text-left py-2 px-2 font-medium">{t('table.product')}</th>
             <th className="text-left py-2 px-2 font-medium">{t('table.dose')}</th>
@@ -53,7 +56,7 @@ const OperationsTable: React.FC<OperationsTableProps> = ({ operations, onSelectO
         <tbody>
           {operations.map(op => {
             const opType = op.operationType?.value ?? '';
-            const productName = (op as any).productName?.value || (op as any).fertilizerType?.value || '—';
+            const productName = productOf(op) ?? '—';
             const dose = (op as any).productRate?.value || (op as any).fertilizerRate?.value || '—';
             const source = (op as any).source?.value || op.dataSource?.value || 'manual';
             const dateVal = op.startedAt?.value ?? (op as any).plannedDate?.value;
@@ -73,6 +76,7 @@ const OperationsTable: React.FC<OperationsTableProps> = ({ operations, onSelectO
                     <span>{t(`operationTypes.${opType}`)}</span>
                   </span>
                 </td>
+                <td className="py-2 px-2">{parcelOf(op)}</td>
                 <td className="py-2 px-2 font-mono text-[10px]">{op.workOrder?.value ?? '—'}</td>
                 <td className="py-2 px-2">{productName}</td>
                 <td className="py-2 px-2">{dose}</td>

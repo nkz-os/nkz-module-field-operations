@@ -24,12 +24,16 @@ const TABS: Tab[] = [
 
 interface OperationsDashboardProps {
   parcelId?: string;
+  /** The parcel to show for an operation, already in words. */
+  parcelOf: (op: Operation) => string;
+  /** Reads the parcel names again, with the operations. */
+  onRefresh: () => void;
   onSelectOperation: (op: Operation) => void;
 }
 
 const API_BASE = `${API_ORIGIN}/api/field-operations`;
 
-const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, onSelectOperation }) => {
+const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, parcelOf, onRefresh, onSelectOperation }) => {
   const { t } = useTranslation('field-operations');
   const [operations, setOperations] = useState<Operation[]>([]);
   const [activeTab, setActiveTab]   = useState<string>('pending');
@@ -112,7 +116,7 @@ const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, onS
         </div>
         <button
           id="field-ops-refresh"
-          onClick={fetchOperations}
+          onClick={() => { onRefresh(); void fetchOperations(); }}
           className="text-xs text-nkz-accent-base hover:underline"
           disabled={loading}
         >
@@ -200,6 +204,7 @@ const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, onS
         ) : viewMode === 'table' ? (
           <OperationsTable
             operations={filtered}
+            parcelOf={parcelOf}
             onSelectOperation={onSelectOperation}
           />
         ) : (
@@ -208,6 +213,7 @@ const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, onS
               <OperationCard
                 key={op.id}
                 operation={op}
+                parcel={parcelOf(op)}
                 onClick={() => onSelectOperation(op)}
               />
             ))}

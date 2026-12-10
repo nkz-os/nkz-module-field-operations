@@ -1,5 +1,6 @@
 import React from 'react';
 import { cardInstant } from '../lib/plannedOperation';
+import { sprayingSummary } from '../lib/sprayingSummary';
 import { useTranslation } from '@nekazari/sdk';
 
 export interface Operation {
@@ -20,6 +21,8 @@ export interface Operation {
 
 interface OperationCardProps {
   operation: Operation;
+  /** The parcel to show, already in words. */
+  parcel: string;
   onClick: () => void;
 }
 
@@ -51,6 +54,12 @@ const OP_ICON: Record<string, string> = {
   scouting:      '🔍',
 };
 
+/** The product applied: the plant protection product or the fertilizer. */
+export function productOf(op: Operation): string | null {
+  const fertilizer = (op.fertilizerType as { value?: unknown } | undefined)?.value;
+  return sprayingSummary(op as unknown as Record<string, unknown>).product ?? (fertilizer ? String(fertilizer) : null);
+}
+
 function formatDate(val: { '@value': string } | string | undefined): string {
   if (!val) return '—';
   const iso = typeof val === 'string' ? val : val['@value'];
@@ -64,7 +73,7 @@ function formatDate(val: { '@value': string } | string | undefined): string {
   }
 }
 
-const OperationCard: React.FC<OperationCardProps> = ({ operation, onClick }) => {
+const OperationCard: React.FC<OperationCardProps> = ({ operation, parcel, onClick }) => {
   const { t } = useTranslation('field-operations');
 
   const status    = operation.status?.value ?? 'unknown';
@@ -72,6 +81,7 @@ const OperationCard: React.FC<OperationCardProps> = ({ operation, onClick }) => 
   const workOrder = operation.workOrder?.value ?? '—';
   const operator  = operation.operator?.value ?? '—';
   const date      = formatDate(cardInstant(operation as unknown as Record<string, unknown>) ?? undefined);
+  const product   = productOf(operation);
   const icon      = OP_ICON[opType] ?? '📋';
 
   return (
@@ -79,7 +89,7 @@ const OperationCard: React.FC<OperationCardProps> = ({ operation, onClick }) => 
       className={`w-full text-left bg-nkz-surface rounded-lg p-3 shadow-sm hover:shadow-md transition-shadow cursor-pointer ${STATUS_BORDER[status] ?? ''}`}
       onClick={onClick}
       id={`op-card-${operation.id.split(':').pop()}`}
-      aria-label={`${t(`operationTypes.${opType}`)} — ${t(`statuses.${status}`)}`}
+      aria-label={`${t(`operationTypes.${opType}`)} — ${parcel} — ${t(`statuses.${status}`)}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -88,6 +98,8 @@ const OperationCard: React.FC<OperationCardProps> = ({ operation, onClick }) => 
             <p className="text-nkz-text-primary font-semibold text-sm truncate">
               {t(`operationTypes.${opType}`)}
             </p>
+            <p className="text-nkz-text-primary text-xs truncate">📍 {parcel}</p>
+            {product && <p className="text-nkz-text-muted text-xs truncate">{product}</p>}
             <p className="text-nkz-text-muted text-xs truncate">{workOrder}</p>
           </div>
         </div>
