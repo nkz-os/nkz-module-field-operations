@@ -19,6 +19,9 @@ import {
 import { buildCompleteBody, dateErrorKey, localDay } from '../lib/completeBody';
 import { canCorrectSensorOperation, SENSOR_OPERATION_MANAGER_ROLES } from '../lib/sensorOperation';
 import { siexRefusalKey, siexRegisterUrl } from '../lib/siexRefusal';
+import { fetchOperation } from '../lib/operationRead';
+import { SPRAY_CORRECTION_ROLES } from '../lib/sprayCorrection';
+import { SprayCorrection } from './SprayCorrection';
 import {
   chosenCrop, prepareSprayingBody, proposedStartTime, sprayErrorKey, sprayingMissing,
   type SprayRequired, type StandingCrops,
@@ -485,7 +488,9 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, onC
   const { t } = useTranslation('field-operations');
   // Started here: the same detail goes on as work in progress, with the start the API wrote.
   const [startedHere, setStartedHere]           = useState<string | null>(null);
-  const operation = startedHere ? asStarted(given, startedHere) : given;
+  // Read again from the broker: `given` is what the list held when the row was clicked.
+  const [reread, setReread]                     = useState<Operation | null>(null);
+  const operation = reread?.id === given.id ? reread : startedHere ? asStarted(given, startedHere) : given;
   const [starting, setStarting]                 = useState(false);
 
   const [form, setForm]                         = useState<Record<string, unknown>>({});
@@ -862,6 +867,15 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, onC
                     {t(status === 'planned' ? 'planned.hint' : 'form.readOnly')}
                   </p>
                   {sprayShown && <SprayingSummaryView operation={operation} standing={shownCrops} t={t} />}
+                  {sprayShown && auth.hasAnyRole(SPRAY_CORRECTION_ROLES) && (
+                    <SprayCorrection key={operation.id} operationId={operation.id}
+                      apiBase={API_BASE} t={t} onSaved={onSaved}
+                      reload={async () => {
+                        const held = await fetchOperation(API_BASE, operation.id);
+                        setReread(held);
+                        return held as unknown as Record<string, unknown>;
+                      }} />
+                  )}
                   {(grade || nForm) && (
                     <dl className="mt-4 space-y-2">
                       {grade && (

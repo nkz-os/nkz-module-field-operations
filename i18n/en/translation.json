@@ -194,6 +194,41 @@
     "uploading": "Uploading...",
     "uploadError": "Upload failed. Please try again."
   },
+  "sprayCorrection": {
+    "open": "Correct applicator and equipment",
+    "hint": "Only the applicator and the equipment can change after completion. If the treatment is already registered, its CUE record is rebuilt and judged again against today's catalogue.",
+    "reason": "Reason for the correction",
+    "fieldRequired": "Choose the applicator or the equipment.",
+    "reasonRequired": "Give the reason for the correction.",
+    "done": {
+      "reregistered": "Corrected, and the CUE record was rebuilt.",
+      "verdictChanged": "Its legal verdict is now:",
+      "notRegistered": "Corrected. The treatment is not registered yet: register it when ready.",
+      "nothingToDo": "Nothing to change: the operation and its CUE record already match.",
+      "retry": "Corrected, but the CUE record could not be rebuilt now. Save again later to retry.",
+      "cueRefused": "Corrected, but CUE did not rebuild the record:",
+      "notReloaded": "This screen could not be refreshed: close it and open the treatment again."
+    },
+    "verdict": {
+      "valido": "valid",
+      "no_valido": "not valid",
+      "no_validado": "not judged"
+    },
+    "error": {
+      "forbidden": "Only a technical consultant or an administrator can correct a treatment.",
+      "invalid_operator": "Choose the applicator from the CUE list.",
+      "applicator_needs_master": "Choose the applicator from the CUE list.",
+      "not_a_completed_spraying": "Only a completed spraying can be corrected.",
+      "record_withdrawn": "Its CUE record was withdrawn: restore it in the CUE notebook first.",
+      "record_in_submission": "Its CUE record is held by a submission to the administration: it cannot be corrected here.",
+      "cue_unavailable": "CUE could not be reached: nothing was changed. Try again later.",
+      "legacy_record_link": "Its CUE record is an old one: register the treatment again in CUE first, then correct it.",
+      "applicator_not_in_master": "That applicator is not in the CUE list of this farm: choose one from the list.",
+      "record_mismatch": "Its CUE record belongs to another operation: nothing was changed. Contact support.",
+      "notLoaded": "The treatment could not be read: nothing was changed. Try again.",
+      "generic": "The correction could not be saved. Try again."
+    }
+  },
   "sprayLegal": {
     "crop": "Treated crop",
     "cropLoading": "Loading the crops of that day…",
