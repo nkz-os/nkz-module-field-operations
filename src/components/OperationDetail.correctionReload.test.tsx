@@ -77,7 +77,7 @@ beforeEach(async () => {
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
   await act(async () => {
-    root.render(<OperationDetail operation={normalizeOperation(entity())} onClose={() => {}} onSaved={() => {}} />);
+    root.render(<OperationDetail parcel="North field" operation={normalizeOperation(entity())} onClose={() => {}} onSaved={() => {}} />);
   });
   await settle();
 });

@@ -21,7 +21,7 @@ const spraying: Operation = {
 
 describe('OperationDetail spraying completion', () => {
   it('asks for the pest, suggesting the ones the verdict lists', () => {
-    const h = renderToStaticMarkup(<OperationDetail operation={spraying} onClose={() => {}} onSaved={() => {}} />);
+    const h = renderToStaticMarkup(<OperationDetail parcel="North field" operation={spraying} onClose={() => {}} onSaved={() => {}} />);
     expect(h).toContain('fields.target');
     expect(h).toContain('<datalist id="spray-complete-target-list"><option value="Caracoles"></option>'
       + '<option value="Pulgones"></option></datalist>');

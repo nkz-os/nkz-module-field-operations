@@ -14,7 +14,7 @@ const op = (type: string): Operation => ({
   id: 'urn:ngsi-ld:AgriParcelOperation:t1:x', operationType: { value: type }, status: { value: 'incomplete' },
   hasAgriParcel: { object: 'urn:ngsi-ld:AgriParcel:t1:p1' },
 });
-const html = (type: string) => renderToStaticMarkup(<OperationDetail operation={op(type)} onClose={() => {}} onSaved={() => {}} />);
+const html = (type: string) => renderToStaticMarkup(<OperationDetail parcel="North field" operation={op(type)} onClose={() => {}} onSaved={() => {}} />);
 const button = (h: string) => h.match(/<button[^>]*id="operation-complete-btn"[^>]*>/)?.[0] ?? '';
 
 describe('OperationDetail completion form', () => {
@@ -37,7 +37,7 @@ describe('OperationDetail completed spraying', () => {
     productName: { value: 'Producto A' }, productRegistryRef: { value: 'ES-00001' }, productRate: { value: 1.5 },
     productRateUnit: { value: 'L/ha' }, ...over,
   } as unknown as Operation);
-  const page = (o: Operation) => renderToStaticMarkup(<OperationDetail operation={o} onClose={() => {}} onSaved={() => {}} />);
+  const page = (o: Operation) => renderToStaticMarkup(<OperationDetail parcel="North field" operation={o} onClose={() => {}} onSaved={() => {}} />);
 
   it('shows what was recorded, read-only, without the completion form', () => {
     const h = page(done());
@@ -77,7 +77,7 @@ describe('OperationDetail planned operation', () => {
     ...op(type), status: { value: 'planned' },
     plannedStartAt: { value: '2026-12-05T07:00:00Z' }, plannedEndAt: { value: '2026-12-05T11:30:00Z' },
   } as unknown as Operation);
-  const page = (o: Operation) => renderToStaticMarkup(<OperationDetail operation={o} onClose={() => {}} onSaved={() => {}} />);
+  const page = (o: Operation) => renderToStaticMarkup(<OperationDetail parcel="North field" operation={o} onClose={() => {}} onSaved={() => {}} />);
 
   it('offers Start with the planned window, says what to do, and no completion form', () => {
     const h = page(planned());
