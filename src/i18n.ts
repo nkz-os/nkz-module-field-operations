@@ -128,6 +128,7 @@ const en = {
       nothingToDo: 'Nothing to change: the operation and its CUE record already match.',
       retry: 'Corrected, but the CUE record could not be rebuilt now. Save again later to retry.',
       cueRefused: 'Corrected, but CUE did not rebuild the record:',
+      notReloaded: 'This screen could not be refreshed: close it and open the treatment again.',
     },
     verdict: {
       valido: 'valid',
@@ -145,6 +146,7 @@ const en = {
       legacy_record_link: 'Its CUE record is an old one: register the treatment again in CUE first, then correct it.',
       applicator_not_in_master: 'That applicator is not in the CUE list of this farm: choose one from the list.',
       record_mismatch: 'Its CUE record belongs to another operation: nothing was changed. Contact support.',
+      notLoaded: 'The treatment could not be read: nothing was changed. Try again.',
       generic: 'The correction could not be saved. Try again.',
     },
   },
@@ -530,6 +532,7 @@ const es = {
       nothingToDo: 'Nada que cambiar: la operación y su registro de CUE ya coinciden.',
       retry: 'Corregido, pero ahora no se pudo rehacer el registro de CUE. Vuelve a guardar más tarde para reintentarlo.',
       cueRefused: 'Corregido, pero CUE no ha rehecho el registro:',
+      notReloaded: 'No se pudo actualizar esta pantalla: ciérrala y vuelve a abrir el tratamiento.',
     },
     verdict: {
       valido: 'válido',
@@ -547,6 +550,7 @@ const es = {
       legacy_record_link: 'Su registro de CUE es antiguo: vuelve a registrar el tratamiento en CUE y después corrígelo.',
       applicator_not_in_master: 'Ese aplicador no está en la lista de CUE de esta explotación: elige uno de la lista.',
       record_mismatch: 'Su registro de CUE es de otra operación: no se ha cambiado nada. Contacta con soporte.',
+      notLoaded: 'No se pudo leer el tratamiento: no se ha cambiado nada. Inténtalo de nuevo.',
       generic: 'No se pudo guardar la corrección. Inténtalo de nuevo.',
     },
   },

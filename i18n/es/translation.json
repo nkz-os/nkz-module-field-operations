@@ -206,7 +206,8 @@
       "notRegistered": "Corregido. El tratamiento aún no está registrado: regístralo cuando quieras.",
       "nothingToDo": "Nada que cambiar: la operación y su registro de CUE ya coinciden.",
       "retry": "Corregido, pero ahora no se pudo rehacer el registro de CUE. Vuelve a guardar más tarde para reintentarlo.",
-      "cueRefused": "Corregido, pero CUE no ha rehecho el registro:"
+      "cueRefused": "Corregido, pero CUE no ha rehecho el registro:",
+      "notReloaded": "No se pudo actualizar esta pantalla: ciérrala y vuelve a abrir el tratamiento."
     },
     "verdict": {
       "valido": "válido",
@@ -224,6 +225,7 @@
       "legacy_record_link": "Su registro de CUE es antiguo: vuelve a registrar el tratamiento en CUE y después corrígelo.",
       "applicator_not_in_master": "Ese aplicador no está en la lista de CUE de esta explotación: elige uno de la lista.",
       "record_mismatch": "Su registro de CUE es de otra operación: no se ha cambiado nada. Contacta con soporte.",
+      "notLoaded": "No se pudo leer el tratamiento: no se ha cambiado nada. Inténtalo de nuevo.",
       "generic": "No se pudo guardar la corrección. Inténtalo de nuevo."
     }
   },

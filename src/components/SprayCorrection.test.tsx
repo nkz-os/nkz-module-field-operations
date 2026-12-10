@@ -10,7 +10,7 @@ import { SprayCorrection } from './SprayCorrection';
 describe('SprayCorrection', () => {
   it('starts closed: only the button to correct', () => {
     const h = renderToStaticMarkup(
-      <SprayCorrection operation={{ id: 'o1', machine: { value: { idmachine: 'ROMA-1' } } }}
+      <SprayCorrection operationId="o1" reload={async () => ({})}
         apiBase="https://api.example/api/field-operations" t={(k) => k} onSaved={() => {}} />);
     expect(h).toContain('id="spray-correction-open"');
     expect(h).toContain('sprayCorrection.open');

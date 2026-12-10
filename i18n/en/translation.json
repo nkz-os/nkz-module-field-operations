@@ -206,7 +206,8 @@
       "notRegistered": "Corrected. The treatment is not registered yet: register it when ready.",
       "nothingToDo": "Nothing to change: the operation and its CUE record already match.",
       "retry": "Corrected, but the CUE record could not be rebuilt now. Save again later to retry.",
-      "cueRefused": "Corrected, but CUE did not rebuild the record:"
+      "cueRefused": "Corrected, but CUE did not rebuild the record:",
+      "notReloaded": "This screen could not be refreshed: close it and open the treatment again."
     },
     "verdict": {
       "valido": "valid",
@@ -224,6 +225,7 @@
       "legacy_record_link": "Its CUE record is an old one: register the treatment again in CUE first, then correct it.",
       "applicator_not_in_master": "That applicator is not in the CUE list of this farm: choose one from the list.",
       "record_mismatch": "Its CUE record belongs to another operation: nothing was changed. Contact support.",
+      "notLoaded": "The treatment could not be read: nothing was changed. Try again.",
       "generic": "The correction could not be saved. Try again."
     }
   },
