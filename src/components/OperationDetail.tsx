@@ -539,7 +539,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
 
   const canExtrapolate = areaCovered != null && status === 'incomplete';
   const canSiex        = ['spraying', 'fertilization'].includes(opType) && status === 'completed';
-  const canEdit        = status === 'incomplete' || status === 'needs_review';
+  const canEdit        = ['incomplete', 'in_progress', 'ended', 'needs_review'].includes(status);
   const auth = useAuth();
   const canCorrectSensor = canCorrectSensorOperation(status, dataSource, opType)
     && auth.hasAnyRole(SENSOR_OPERATION_MANAGER_ROLES);
@@ -790,7 +790,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
           <div className="flex items-center gap-2">
             <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${
               status === 'needs_review' ? 'bg-nkz-danger-soft text-nkz-danger-strong' :
-              status === 'incomplete'   ? 'bg-nkz-warning-soft text-nkz-warning-strong' :
+              ['incomplete', 'in_progress', 'ended'].includes(status) ? 'bg-nkz-warning-soft text-nkz-warning-strong' :
               status === 'planned'      ? 'bg-nkz-info-soft text-nkz-info-strong' :
               status === 'completed'    ? 'bg-nkz-success-soft text-nkz-success-strong' :
               'bg-nkz-surface text-nkz-text-muted'
@@ -882,6 +882,9 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
                 ✏️ {t('form.title')}
               </h3>
 
+              {status === 'in_progress' && (
+                <p id="operation-in-progress" className="text-sm text-nkz-text-muted italic mb-3">{t('inProgress.hint')}</p>
+              )}
               {canEdit ? (
             <FormFields
               operationType={opType}

@@ -21,7 +21,8 @@ VALID_OPERATION_TYPES = [
     "sowing", "irrigation", "fertilization", "spraying", "tillage",
     "harvesting", "haymaking", "baling", "scouting",
 ]
-VALID_STATUSES = ["planned", "issued", "incomplete", "completed", "needs_review", "cancelled"]
+# in_progress and ended are written by route guidance on the same operations.
+VALID_STATUSES = ["planned", "issued", "incomplete", "in_progress", "ended", "completed", "needs_review", "cancelled"]
 
 REQUIRED_FIELDS = {
     "sowing": ["cropType", "variety", "seedingRate"],

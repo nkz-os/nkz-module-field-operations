@@ -7,6 +7,10 @@ ALLOWED_TRANSITIONS = {
     "issued":       ["planned", "cancelled"],  # NEW: external work order, needs manager review
     "planned":      ["incomplete", "cancelled"],
     "incomplete":   ["completed", "needs_review"],
+    # Written by route guidance, never here: running on the machine, and closed by it without
+    # the data a completion needs.
+    "in_progress":  ["completed", "cancelled"],
+    "ended":        ["completed", "cancelled"],
     "needs_review": ["completed", "cancelled"],
     "completed":    [],
     "cancelled":    [],
@@ -19,6 +23,10 @@ ACTORS_FOR_TRANSITION = {
     ("planned", "cancelled"):       ["field_manager", "tenant_admin"],
     ("incomplete", "completed"):    ["user", "field_manager", "tenant_admin", "isobus_api_key"],
     ("incomplete", "needs_review"): ["system"],
+    ("in_progress", "completed"):   ["user", "field_manager", "tenant_admin"],
+    ("in_progress", "cancelled"):   ["field_manager", "tenant_admin"],
+    ("ended", "completed"):         ["user", "field_manager", "tenant_admin"],
+    ("ended", "cancelled"):         ["field_manager", "tenant_admin"],
     ("needs_review", "completed"):  ["field_manager", "tenant_admin"],
     ("needs_review", "cancelled"):  ["field_manager", "tenant_admin"],
 }

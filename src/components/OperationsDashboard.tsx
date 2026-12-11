@@ -15,8 +15,10 @@ interface Tab {
   labelKey: string;
 }
 
-const TABS: Tab[] = [
-  { key: 'pending',   statusFilter: ['needs_review', 'incomplete'], labelKey: 'tabs.pending' },
+export const TABS: Tab[] = [
+  { key: 'pending',   statusFilter: ['needs_review', 'incomplete', 'ended'], labelKey: 'tabs.pending' },
+  // Being worked right now under guidance: apart, so nobody completes it by mistake.
+  { key: 'in_progress', statusFilter: ['in_progress'],              labelKey: 'tabs.in_progress' },
   { key: 'planned',   statusFilter: ['planned'],                    labelKey: 'tabs.planned' },
   { key: 'history',   statusFilter: ['completed'],                  labelKey: 'tabs.history' },
   { key: 'cancelled', statusFilter: ['cancelled'],                  labelKey: 'tabs.cancelled' },
