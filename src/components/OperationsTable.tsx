@@ -16,6 +16,7 @@ const OP_ICON: Record<string, string> = {
 };
 const STATUS_COLOR: Record<string, string> = {
   needs_review: 'text-nkz-danger', incomplete: 'text-nkz-warning',
+  in_progress: 'text-nkz-warning', ended: 'text-nkz-warning',
   planned: 'text-nkz-info', issued: 'text-nkz-accent-strong',
   completed: 'text-nkz-success', cancelled: 'text-nkz-text-muted',
 };

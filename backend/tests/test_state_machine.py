@@ -37,6 +37,17 @@ class TestCanTransition:
         result = can_transition("cancelled", "planned", "field_manager")
         assert not result.allowed
 
+    @pytest.mark.parametrize("status", ["in_progress", "ended"])
+    def test_work_started_under_guidance_can_be_completed_or_cancelled(self, status):
+        assert can_transition(status, "completed", "user").allowed
+        assert can_transition(status, "cancelled", "field_manager").allowed
+        assert not can_transition(status, "cancelled", "user").allowed
+
+    @pytest.mark.parametrize("status", ["in_progress", "ended"])
+    @pytest.mark.parametrize("current", ["planned", "incomplete", "completed", "cancelled"])
+    def test_guidance_statuses_are_never_a_target_here(self, current, status):
+        assert not can_transition(current, status, "tenant_admin").allowed
+
     def test_unknown_status_returns_false(self):
         result = can_transition("unknown", "planned", "user")
         assert not result.allowed

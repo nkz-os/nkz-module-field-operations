@@ -41,6 +41,19 @@ describe('OperationDetail completion form', () => {
   });
 });
 
+describe('OperationDetail of work started under guidance', () => {
+  const page = (status: string) => renderToStaticMarkup(<OperationDetail parcel="North field"
+    operation={{ ...op('spraying'), status: { value: status } }} onClose={() => {}} onSaved={() => {}} />);
+  it.each(['in_progress', 'ended'])('%s: asks for the legal data and can be completed', (status) => {
+    expect(page(status)).toContain('sprayLegal.treatedAreaHa');
+    expect(button(page(status))).not.toBe('');
+  });
+  it('warns only while it is running', () => {
+    expect(page('in_progress')).toContain('id="operation-in-progress"');
+    expect(page('ended')).not.toContain('id="operation-in-progress"');
+  });
+});
+
 describe('OperationDetail completed spraying', () => {
   const done = (over: Record<string, unknown> = {}): Operation => ({
     ...op('spraying'), status: { value: 'completed' }, workOrder: { value: 'REG-2026-12-04' },

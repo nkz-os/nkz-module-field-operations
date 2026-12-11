@@ -28,12 +28,15 @@ const en = {
   statuses: {
     planned: 'Planned',
     incomplete: 'In Progress',
+    in_progress: 'In progress with guidance',
+    ended: 'Finished, not completed',
     completed: 'Completed',
     needs_review: 'Needs Review',
     cancelled: 'Cancelled',
   },
   tabs: {
     pending: 'Pending',
+    in_progress: 'In progress',
     planned: 'Planned',
     history: 'History',
     cancelled: 'Cancelled',
@@ -228,6 +231,9 @@ const en = {
       invalid_operator: 'Choose the applicator from the CUE list.',
       applicator_needs_master: 'Choose the applicator from the CUE list.',
     },
+  },
+  inProgress: {
+    hint: 'Started from guidance and still running. Complete it only when the work is finished.',
   },
   planned: {
     start: 'Start',
@@ -500,12 +506,15 @@ const es = {
   statuses: {
     planned: 'Planificada',
     incomplete: 'En curso',
+    in_progress: 'En curso con guiado',
+    ended: 'Terminada sin completar',
     completed: 'Completada',
     needs_review: 'Requiere revisión',
     cancelled: 'Cancelada',
   },
   tabs: {
     pending: 'Pendientes',
+    in_progress: 'En curso',
     planned: 'Planificadas',
     history: 'Histórico',
     cancelled: 'Canceladas',
@@ -700,6 +709,9 @@ const es = {
       invalid_operator: 'Elige el aplicador de la lista del CUE.',
       applicator_needs_master: 'Elige el aplicador de la lista del CUE.',
     },
+  },
+  inProgress: {
+    hint: 'Empezada desde el guiado y sin terminar. Complétala solo cuando el trabajo haya acabado.',
   },
   planned: {
     start: 'Empezar',

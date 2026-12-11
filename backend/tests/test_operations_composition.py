@@ -218,3 +218,16 @@ def test_unresolved_parcel_logs_a_warning(monkeypatch, caplog):
         assert _post_complete({"completedOn": "2026-10-20"}).status_code == 200
     assert any(OP_ID in r.getMessage() and PARCEL in r.getMessage() and "tenant-1" in r.getMessage()
                for r in caplog.records)
+
+
+@patch("app.api.operations.complete_operation")
+@patch("app.api.operations.get_entity")
+def test_work_left_running_by_guidance_is_completed_with_its_data(mock_get, mock_complete):
+    mock_get.return_value = {**_entity(), "status": {"type": "Property", "value": "in_progress"}}
+    mock_complete.return_value = {}
+    url = f"{BASE}/operations/{OP_ID}/complete"
+    assert client.post(url, headers=HEADERS, json={}).status_code == 400  # the required fields still apply
+    mock_complete.assert_not_called()
+    resp = client.post(url, headers=HEADERS, json={"fertilizerType": "NPK", "fertilizerRate": 300})
+    assert resp.status_code == 200
+    mock_complete.assert_called_once()

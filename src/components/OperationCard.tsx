@@ -29,6 +29,8 @@ interface OperationCardProps {
 const STATUS_BORDER: Record<string, string> = {
   needs_review: 'border-l-4 border-l-nkz-danger',
   incomplete:   'border-l-4 border-l-nkz-warning',
+  in_progress:  'border-l-4 border-l-nkz-warning',
+  ended:        'border-l-4 border-l-nkz-warning',
   planned:      'border-l-4 border-l-nkz-info',
   completed:    'border-l-4 border-l-nkz-success',
   cancelled:    'border-l-4 border-l-nkz-border opacity-60',
@@ -37,6 +39,8 @@ const STATUS_BORDER: Record<string, string> = {
 const STATUS_BADGE: Record<string, string> = {
   needs_review: 'bg-nkz-danger-soft text-nkz-danger-strong',
   incomplete:   'bg-nkz-warning-soft text-nkz-warning-strong',
+  in_progress:  'bg-nkz-warning-soft text-nkz-warning-strong',
+  ended:        'bg-nkz-warning-soft text-nkz-warning-strong',
   planned:      'bg-nkz-info-soft text-nkz-info-strong',
   completed:    'bg-nkz-success-soft text-nkz-success-strong',
   cancelled:    'bg-nkz-surface text-nkz-text-muted',
