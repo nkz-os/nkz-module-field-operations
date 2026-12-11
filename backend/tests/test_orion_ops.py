@@ -315,14 +315,37 @@ class TestExtrapolateToFullParcel:
         }
         mock_client._session.patch.return_value = MagicMock(status_code=204, text="")
 
-        result = extrapolate_to_full_parcel("test-tenant", "op:1", 10.0)
+        result = extrapolate_to_full_parcel("test-tenant", "op:1", 10.0, by="u1")
         assert result["areaCovered"]["value"] == 10.0
         assert "modificationLog" in result
+
+    def test_extrapolate_scales_totals_and_never_rates(self, mock_client):
+        mock_client.get_entity.return_value = {
+            "id": "op:1", "areaCovered": {"value": 2.0, "unitCode": "HAR"},
+            **{f: {"value": 3.0} for f in ("waterVolume", "fuelUsed", "harvestedWeight", "seedingRate",
+                                           "productRate", "fertilizerRate", "waterPerHectare")},
+        }
+        mock_client._session.patch.return_value = MagicMock(status_code=204, text="")
+        extrapolate_to_full_parcel("test-tenant", "op:1", 10.0, by="u1")
+        body = mock_client._session.patch.call_args[1]["json"]
+        assert {k: body[k]["value"] for k in ("waterVolume", "fuelUsed", "harvestedWeight", "areaCovered")} == {
+            "waterVolume": 15.0, "fuelUsed": 15.0, "harvestedWeight": 15.0, "areaCovered": 10.0}
+        assert set(body) == {"waterVolume", "fuelUsed", "harvestedWeight", "areaCovered", "modificationLog", "dataSource"}
+
+    @pytest.mark.parametrize("held", [[{"field": "x"}], {"field": "x"}])
+    def test_extrapolate_logs_who_did_it_after_what_was_there(self, mock_client, held):
+        """Orion answers a one-element log as the bare object."""
+        mock_client.get_entity.return_value = {
+            "id": "op:1", "areaCovered": {"value": 2.0}, "modificationLog": {"value": held}}
+        mock_client._session.patch.return_value = MagicMock(status_code=204, text="")
+        log = extrapolate_to_full_parcel("test-tenant", "op:1", 10.0, by="u1")["modificationLog"]["value"]
+        assert log[0] == {"field": "x"} and len(log) == 2
+        assert (log[1]["by"], log[1]["method"]) == ("u1", "extrapolation")
 
     def test_extrapolate_missing_area(self, mock_client):
         mock_client.get_entity.return_value = {"id": "op:1", "areaCovered": {"value": 0}}
         with pytest.raises(ValueError, match="no areaCovered data"):
-            extrapolate_to_full_parcel("test-tenant", "op:1", 10.0)
+            extrapolate_to_full_parcel("test-tenant", "op:1", 10.0, by="u1")
 
     def test_extrapolate_entity_not_found(self, mock_client):
         mock_client.get_entity.side_effect = requests.HTTPError(
@@ -330,7 +353,7 @@ class TestExtrapolateToFullParcel:
             response=MagicMock(status_code=404, text="Not Found"),
         )
         with pytest.raises(ValueError, match="not found"):
-            extrapolate_to_full_parcel("test-tenant", "op:1", 10.0)
+            extrapolate_to_full_parcel("test-tenant", "op:1", 10.0, by="u1")
 
     def test_extrapolate_missing_unit_omits_unit_code(self, mock_client):
         """When unitCode is missing, no unitCode field should be sent."""
@@ -341,7 +364,7 @@ class TestExtrapolateToFullParcel:
         }
         mock_client._session.patch.return_value = MagicMock(status_code=204, text="")
 
-        extrapolate_to_full_parcel("test-tenant", "op:1", 10.0)
+        extrapolate_to_full_parcel("test-tenant", "op:1", 10.0, by="u1")
 
         patch_call = mock_client._session.patch.call_args
         body = patch_call[1]["json"]

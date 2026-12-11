@@ -309,7 +309,11 @@ def query_completed_operations_since(
     return out
 
 
-def extrapolate_to_full_parcel(tenant_id: str, operation_id: str, parcel_area_ha: float) -> dict:
+# What adds up over the area. Never a rate: a dose per hectare is the same over the whole parcel.
+EXTRAPOLATED_TOTALS = ("waterVolume", "fuelUsed", "harvestedWeight")
+
+
+def extrapolate_to_full_parcel(tenant_id: str, operation_id: str, parcel_area_ha: float, by: str) -> dict:
     entity = get_entity(tenant_id, operation_id)
     if not entity:
         raise ValueError(f"Entity not found: {operation_id}")
@@ -320,12 +324,8 @@ def extrapolate_to_full_parcel(tenant_id: str, operation_id: str, parcel_area_ha
 
     factor = parcel_area_ha / area_covered
 
-    RATE_FIELDS = [
-        "waterVolume", "fuelUsed", "harvestedWeight",
-        "seedingRate", "productRate", "fertilizerRate",
-    ]
     update = {}
-    for field in RATE_FIELDS:
+    for field in EXTRAPOLATED_TOTALS:
         val = _extract_value(entity, field)
         unit = _extract_unit(entity, field)
         if val is not None:
@@ -341,13 +341,15 @@ def extrapolate_to_full_parcel(tenant_id: str, operation_id: str, parcel_area_ha
         "old": area_covered,
         "new": parcel_area_ha,
         "factor": factor,
-        "by": "office_user",
+        "by": by,
         "at": datetime.now(timezone.utc).isoformat(),
         "method": "extrapolation",
     }
-    existing_log = entity.get("modificationLog", {}).get("value", []) if isinstance(entity.get("modificationLog"), dict) else []
-    existing_log.append(log_entry)
-    update["modificationLog"] = {"type": "Property", "value": existing_log}
+    held = entity.get("modificationLog")
+    held = held.get("value") if isinstance(held, dict) else None
+    # Orion answers a one-element array as the bare object.
+    log = list(held) if isinstance(held, list) else [held] if isinstance(held, dict) else []
+    update["modificationLog"] = {"type": "Property", "value": [*log, log_entry]}
     update["dataSource"] = {"type": "Property", "value": "mixed"}
 
     update_entity_attrs(tenant_id, operation_id, update)

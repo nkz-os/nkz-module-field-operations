@@ -77,7 +77,7 @@ const en = {
     parcelAreaHa: 'Total parcel area (Ha)',
     registered: 'registered',
     total: 'total',
-    values: 'values',
+    values: 'total amounts',
     confirm: 'Confirm extrapolation',
   },
   registration: {
@@ -555,7 +555,7 @@ const es = {
     parcelAreaHa: 'Superficie total de la parcela (Ha)',
     registered: 'registrada',
     total: 'total',
-    values: 'valores',
+    values: 'cantidades totales',
     confirm: 'Confirmar extrapolación',
   },
   registration: {
