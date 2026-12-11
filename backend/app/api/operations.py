@@ -664,4 +664,7 @@ async def api_extrapolate(operation_id: str, request: Request, body: dict):
     if not parcel_area_ha:
         raise HTTPException(400, "parcel_area_ha is required")
 
-    return extrapolate_to_full_parcel(tenant_id, operation_id, float(parcel_area_ha))
+    status = _prop_val(_get_or_404(tenant_id, operation_id).get("status"))
+    if status != "incomplete":
+        raise HTTPException(409, f"Cannot extrapolate an operation with status '{status}'")
+    return extrapolate_to_full_parcel(tenant_id, operation_id, float(parcel_area_ha), by=_get_user_id(request))
