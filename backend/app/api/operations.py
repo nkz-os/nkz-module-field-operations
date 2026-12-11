@@ -384,6 +384,12 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
     if applicator:
         # The applicator (CUE master reference); the user who completes it stays in `operator`.
         raw_attrs = {**(raw_attrs or {}), "hasOperator": {"type": "Relationship", "object": applicator}}
+    if spraying:
+        # `operator` is who planned or recorded it: who completes it is kept in the log.
+        raw_attrs = {**(raw_attrs or {}), "modificationLog": _log_with(entity, {
+            "field": "status", "old": current_status, "new": "completed", "by": _get_user_id(request),
+            "at": datetime.now(timezone.utc).isoformat(), "method": "complete",
+        })}
     meter_review = None
     if check_meter:
         sensor_op = _sensor_op_of_day(tenant_id, parcel_ref, day)
@@ -425,7 +431,7 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
                 tenant_id, operation_id, sensor_id, exc,
             )
     if spraying:
-        registration = await register_completed(tenant_id, operation_id, _get_roles(request))
+        registration = await register_completed(tenant_id, operation_id)
         if registration:
             result = {**(result or {}), "registration": registration}
     return result

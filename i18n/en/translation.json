@@ -194,7 +194,7 @@
       "parcel_not_found": "The parcel of the operation cannot be found.",
       "aplicador_not_found": "The applicator does not exist or is not active.",
       "generic": "Could not register in the CUE. Try again later.",
-      "forbidden": "Only a technical adviser or an administrator can register in the CUE."
+      "forbidden": "Only who completed the treatment, a technical adviser or an administrator can register it in the CUE."
     }
   },
 

@@ -117,14 +117,16 @@ async def get_product_detail(
 
 @router.post("/operations/{operation_id}/registrar-siex")
 async def register_in_siex(operation_id: str, request: Request):
-    """Manual trigger to register a completed operation in CUE/SIEX. Phase 1 only."""
+    """Register a completed operation in CUE by hand: an adviser or administrator any of them, anyone else
+    the spraying they completed (the registration that followed its completion failed)."""
     tenant_id = _get_tenant(request)
-    from .operations import _resolve_actor
-    if _resolve_actor(_get_roles(request)) not in ("field_manager", "tenant_admin"):
-        raise HTTPException(403, "Only field_manager or tenant_admin can register in SIEX")
+    from .operations import _get_user_id, _resolve_actor
+    manager = _resolve_actor(_get_roles(request)) in ("field_manager", "tenant_admin")
 
     from ..orion_ops import get_entity, update_entity_attrs
     entity = get_entity(tenant_id, operation_id)
+    if not manager and not _completed_spraying_by(entity, _get_user_id(request)):
+        raise HTTPException(403, "Only field_manager, tenant_admin or who completed a spraying can register it")
     if not entity:
         raise HTTPException(404, f"Operation not found: {operation_id}")
 
@@ -157,8 +159,8 @@ _INSTALLED_TIMEOUT_S = 3.0
 _REGISTER_TIMEOUT_S = 8.0
 
 
-async def register_completed(tenant_id: str, operation_id: Optional[str], roles: list) -> Optional[dict]:
-    """Register a spraying just completed in CUE, when who completes it may register.
+async def register_completed(tenant_id: str, operation_id: Optional[str]) -> Optional[dict]:
+    """Register in CUE a spraying just completed, whoever completed it (owner decision 2026-12-11).
 
     Never raises: the operation is already saved. None when there is nothing to register (not a
     completed spraying, or CUE is not installed); otherwise ``status``:
@@ -179,9 +181,6 @@ async def register_completed(tenant_id: str, operation_id: Optional[str], roles:
             return {"status": "not_registered", "reason": "unavailable"}
         if tenant_id not in installs.enabled:
             return None
-        from .operations import _resolve_actor
-        if _resolve_actor(roles) not in ("field_manager", "tenant_admin"):
-            return {"status": "not_registered", "reason": "needs_adviser"}
         outcome = await asyncio.wait_for(_register_spraying(tenant_id, operation_id), _REGISTER_TIMEOUT_S)
     except Exception as exc:  # noqa: BLE001 — the operation is saved; the register shows whether it was recorded
         logger.warning("registration not confirmed tenant=%s operation=%s: %s: %s",
@@ -190,6 +189,20 @@ async def register_completed(tenant_id: str, operation_id: Optional[str], roles:
     if outcome:
         logger.info("registration tenant=%s operation=%s: %s", tenant_id, operation_id, outcome)
     return outcome
+
+
+def _completed_spraying_by(entity: Optional[dict], user_id: str) -> bool:
+    """A completed spraying this user recorded (``operator``) or completed (its modification log)."""
+    from .operations import _prop_val
+    if not entity or _prop_val(entity.get("operationType")) != "spraying" \
+            or _prop_val(entity.get("status")) != "completed":
+        return False
+    if _prop_val(entity.get("operator")) == user_id:
+        return True
+    log = _prop_val(entity.get("modificationLog"))
+    entries = log if isinstance(log, list) else [log]  # the broker answers a one-entry list as the entry
+    return any(isinstance(e, dict) and e.get("field") == "status" and e.get("new") == "completed"
+               and e.get("by") == user_id for e in entries)
 
 
 async def _register_spraying(tenant_id: str, operation_id: str) -> Optional[dict]:

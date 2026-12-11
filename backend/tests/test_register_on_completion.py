@@ -19,8 +19,6 @@ from .test_spray_legal import _zoned
 T = "acmefarm"
 OP = f"urn:ngsi-ld:AgriParcelOperation:{T}:op1"
 RECORD = f"urn:ngsi-ld:AgriPhytosanitary:{T}:op1"
-ADVISER = ["TechnicalConsultant"]
-
 
 class Answer:
     def __init__(self, status, body):
@@ -49,7 +47,8 @@ def cue(monkeypatch):
         if isinstance(state.answer, Exception):
             raise state.answer
         if state.answer == "slow":
-            await asyncio.sleep(5)
+            await asyncio.sleep(1)
+            return Answer(201, {"id": RECORD})
         return state.answer
 
     monkeypatch.setattr(cb, "installed_tenants", installed)
@@ -59,13 +58,12 @@ def cue(monkeypatch):
     return state
 
 
-def run(roles=ADVISER, tenant=T):
-    return asyncio.run(cb.register_completed(tenant, OP, roles))
+def run():
+    return asyncio.run(cb.register_completed(T, OP))
 
 
-@pytest.mark.parametrize("role", ["TechnicalConsultant", "TenantAdmin", "PlatformAdmin"])
-def test_an_adviser_or_admin_registers_and_the_operation_is_linked(cue, role):
-    assert run([role]) == {"status": "registered", "faltan": ["bbch"]}
+def test_a_completed_spraying_is_registered_and_linked(cue):
+    assert run() == {"status": "registered", "faltan": ["bbch"]}
     assert cue.posts == [(T, OP)]
     assert cue.links == [(OP, {"workRecord": {"type": "Relationship", "object": RECORD}})]
 
@@ -75,15 +73,9 @@ def test_one_already_recorded_is_registered_too(cue):
     assert run() == {"status": "registered", "faltan": []}
 
 
-@pytest.mark.parametrize("roles", [["Farmer"], []])
-def test_anyone_else_is_told_and_cue_is_not_called(cue, roles):
-    assert run(roles) == {"status": "not_registered", "reason": "needs_adviser"}
-    assert cue.posts == []
-
-
 def test_a_tenant_without_cue_is_told_nothing(cue):
     cue.enabled = ("tenant-b",)
-    assert run() is None and run(["Farmer"]) is None
+    assert run() is None
     assert cue.posts == []
 
 
@@ -135,17 +127,17 @@ def test_a_link_that_cannot_be_written_does_not_undo_the_registration(cue, monke
 def _complete(monkeypatch, op_type, outcome):
     calls = []
 
-    async def register(tenant, op, roles):
-        calls.append((tenant, op, roles, list(saved)))
+    async def register(tenant, op):
+        calls.append((tenant, op, list(saved)))
         return outcome
     saved = []
     entity = {"id": OP, "operationType": {"value": op_type}, "status": {"value": "incomplete"},
               **{f: {"value": 1} for f in ("productName", "productRate", "fertilizerType", "fertilizerRate", "tillageType")}}
     monkeypatch.setattr(ops, "get_entity", lambda t, i: entity if i == OP else None)
-    monkeypatch.setattr(ops, "complete_operation", lambda *a, **k: saved.append(OP) or {"status": "x"})
+    monkeypatch.setattr(ops, "complete_operation", lambda *a, **k: saved.append(k) or {"status": "x"})
     monkeypatch.setattr(ops, "register_completed", register)
     r = TestClient(app).post(f"/api/field-operations/operations/{OP}/complete", json={},
-                             headers={"X-User-ID": "u1", "X-Tenant-ID": T, "X-User-Roles": "TechnicalConsultant"})
+                             headers={"X-User-ID": "u1", "X-Tenant-ID": T, "X-User-Roles": "Farmer"})
     return r, calls
 
 
@@ -155,7 +147,10 @@ def test_completing_answers_what_became_of_the_record(monkeypatch, outcome):
     r, calls = _complete(monkeypatch, "spraying", outcome)
     assert r.status_code == 200, r.text
     assert r.json() == {"status": "x", "registration": outcome}
-    assert calls == [(T, OP, ["TechnicalConsultant"], [OP])]  # registered after it was saved
+    [(tenant, op, saved)] = calls
+    assert (tenant, op, len(saved)) == (T, OP, 1)  # after it was saved
+    [entry] = saved[0]["raw_attrs"]["modificationLog"]["value"]
+    assert (entry["field"], entry["old"], entry["new"], entry["by"]) == ("status", "incomplete", "completed", "u1")
 
 
 def test_without_cue_the_answer_is_as_before(monkeypatch):
@@ -174,14 +169,38 @@ def test_recording_a_past_spraying_registers_it_even_on_a_retry(env, monkeypatch
     from app.api import record
     calls = []
 
-    async def register(tenant, op, roles):
-        calls.append((op, roles))
+    async def register(tenant, op):
+        calls.append(op)
         return {"status": "not_confirmed"}
     monkeypatch.setattr(record, "register_completed", register)
     env["orion"] = _zoned([ACTIVE])
     if repeated:
         env["orion"].stored[DET] = _stored(operationType={"type": "Property", "value": "spraying"})
-    r = TestClient(app).post(URL, headers={**H, "X-User-Roles": "TenantAdmin"}, json=WEB_BODY)
+    r = TestClient(app).post(URL, headers=H, json=WEB_BODY)
     assert r.status_code == (200 if repeated else 201), r.text
     assert r.json()["registration"] == {"status": "not_confirmed"} and r.json()["duplicate"] is repeated
-    assert len(calls) == 1 and calls[0][1] == ["TenantAdmin"] and calls[0][0]
+    assert len(calls) == 1 and calls[0]
+
+
+# ── registering by hand ───────────────────────────────────────────────────────
+
+BY_U1 = {"field": "status", "new": "completed", "by": "u1"}
+
+
+@pytest.mark.parametrize("over,roles,status", [
+    ({"operator": {"value": "u1"}}, "Farmer", 200),                        # recorded by them
+    ({"modificationLog": {"value": BY_U1}}, "Farmer", 200),                # completed by them (one entry, collapsed)
+    ({"modificationLog": {"value": [{"field": "x", "by": "u2"}, BY_U1]}}, "Farmer", 200),
+    ({}, "Farmer", 403),
+    ({"operator": {"value": "u2"}, "modificationLog": {"value": [{**BY_U1, "by": "u2"}]}}, "Farmer", 403),
+    ({"modificationLog": {"value": [{**BY_U1, "new": "incomplete"}]}}, "Farmer", 403),
+    ({"operator": {"value": "u1"}, "status": {"value": "incomplete"}}, "Farmer", 403),
+    ({"operator": {"value": "u1"}, "operationType": {"value": "fertilization"}}, "Farmer", 403),
+    ({}, "TechnicalConsultant", 200),
+])
+def test_who_completed_a_spraying_may_register_it_again(cue, over, roles, status):
+    cue.entity = {**cue.entity, **over}
+    r = TestClient(app).post(f"/api/field-operations/cue/operations/{OP}/registrar-siex",
+                             headers={"X-User-ID": "u1", "X-Tenant-ID": T, "X-User-Roles": roles})
+    assert r.status_code == status, r.text
+    assert bool(cue.posts) is (status == 200)

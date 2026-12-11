@@ -194,7 +194,7 @@
       "parcel_not_found": "No se encuentra la parcela de la operación.",
       "aplicador_not_found": "El aplicador no existe o no está activo.",
       "generic": "No se pudo registrar en el CUE. Inténtalo de nuevo más tarde.",
-      "forbidden": "Solo un asesor técnico o un administrador puede registrar en el CUE."
+      "forbidden": "Solo quien completó el tratamiento, un asesor técnico o un administrador puede registrarlo en el CUE."
     }
   },
 

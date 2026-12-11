@@ -38,7 +38,7 @@ from ..services.spray_time import (
     parse_start_time, start_instants,
 )
 from ..state_machine import validate_sowing_method
-from .cue_bridge import _get_roles as roles_of, register_completed
+from .cue_bridge import register_completed
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/field-operations", tags=["record"])
@@ -354,7 +354,7 @@ async def record_operation(request: Request, body: dict):
         if op_type == "spraying":
             # A repeated request too: the first one may have saved without registering.
             content = json.loads(answer.body)
-            registration = await register_completed(tenant_id, content.get("operation_id"), roles_of(request))
+            registration = await register_completed(tenant_id, content.get("operation_id"))
             if registration:
                 return JSONResponse(status_code=answer.status_code, content={**content, "registration": registration})
         return answer
