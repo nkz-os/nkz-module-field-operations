@@ -92,7 +92,8 @@
       "mixed": "Mistoa"
     },
     "productName": "Produktuaren Izena",
-    "productRate": "Dentsitatea (kg/Ha)",
+    "productRate": "Dosia",
+    "productRateUnit": "Dosiaren unitatea",
     "productRegistryRef": "Erregistro Zenb. (ROPO)",
     "target": "Izurria edo eragilea",
     "applicationMethod": "Aplikazio Metodoa",

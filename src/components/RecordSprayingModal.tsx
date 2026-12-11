@@ -101,8 +101,9 @@ export function SprayRecordView(p: SprayRecordViewProps) {
               className={INPUT} />
           </label>
           <label className="block">
-            <span className={LABEL}>{t('recordSpray.productRateUnit')}</span>
+            <span className={LABEL}>{t('recordSpray.productRateUnit')}{missing.includes('productRateUnit') ? ' *' : ''}</span>
             <select id="spray-record-unit" value={p.form.productRateUnit} onChange={set('productRateUnit')} className={INPUT}>
+              {!p.form.productRateUnit && <option value="">—</option>}
               {SPRAY_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
           </label>

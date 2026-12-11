@@ -92,7 +92,8 @@
       "mixed": "Mista"
     },
     "productName": "Nome do Produto",
-    "productRate": "Dose (kg/ha)",
+    "productRate": "Dose",
+    "productRateUnit": "Unidade da dose",
     "productRegistryRef": "Nº de Registo (ROPO)",
     "target": "Praga ou agente",
     "applicationMethod": "Método de Aplicação",

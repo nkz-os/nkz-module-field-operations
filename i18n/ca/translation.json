@@ -92,7 +92,8 @@
       "mixed": "Mixta"
     },
     "productName": "Nom del Producte",
-    "productRate": "Dosi (kg/ha)",
+    "productRate": "Dosi",
+    "productRateUnit": "Unitat de la dosi",
     "productRegistryRef": "Núm. de Registre (ROPO)",
     "target": "Plaga o agent",
     "applicationMethod": "Mètode d'Aplicació",

@@ -57,10 +57,19 @@ describe('SprayRecordView', () => {
     expect(h).toMatch(/id="spray-record-submit"[^>]*\sdisabled=""/);
   });
   it('enables submit when everything required is there', () => {
-    const full = { ...form, productName: 'Producto A', productRate: '1.5', productRegistryRef: 'ES-00001', treatedAreaHa: '2' };
+    const full = { ...form, productName: 'Producto A', productRate: '1.5', productRateUnit: 'g/ha', productRegistryRef: 'ES-00001', treatedAreaHa: '2' };
     expect(view({ form: full })).not.toMatch(/id="spray-record-submit"[^>]*\sdisabled=""/);
     expect(view({ form: full, standing: { data: null, loading: true, error: false } }))
       .toMatch(/id="spray-record-submit"[^>]*\sdisabled=""/);
+  });
+  it('preselects no dose unit and needs one before saving', () => {
+    const select = (h: string) => /<select id="spray-record-unit".*?<\/select>/.exec(h)?.[0] ?? '';
+    const full = { ...form, productName: 'Producto A', productRate: '1.5', productRegistryRef: 'ES-00001', treatedAreaHa: '2' };
+    const h = view({ form: full });
+    expect(select(h)).toContain('<option value="" selected="">');
+    expect(h).toContain('recordSpray.productRateUnit *');
+    expect(h).toMatch(/id="spray-record-submit"[^>]*\sdisabled=""/);
+    expect(select(view({ form: { ...full, productRateUnit: 'kg/ha' } }))).not.toContain('value=""');
   });
   it('load error offers a retry; no parcels says so; a refusal is shown', () => {
     expect(view({ loadError: true })).toContain('record.loadError');

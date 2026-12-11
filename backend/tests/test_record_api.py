@@ -484,7 +484,7 @@ def test_spraying_reports_not_checked(env):
     env["orion"] = FakeOrion([])
     r = TestClient(app).post(URL, headers=H, json=_fact("spraying", productName="X", productRate=2))
     assert r.status_code == 201 and r.json()["authorization"] == "not_checked"
-    assert env["created"][0][1]["productRateUnit"] == "L/ha"
+    assert "productRateUnit" not in env["created"][0][1]
 
 
 def test_tillage_rejects_uprooting_and_reconciles(env):

@@ -92,7 +92,8 @@
       "mixed": "Mixte"
     },
     "productName": "Nom du produit",
-    "productRate": "Dose (kg/ha)",
+    "productRate": "Dose",
+    "productRateUnit": "Unité de la dose",
     "productRegistryRef": "Nº d'enregistrement (ROPO)",
     "target": "Ravageur ou agent",
     "applicationMethod": "Méthode d'application",

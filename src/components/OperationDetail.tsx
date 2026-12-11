@@ -10,6 +10,7 @@ import { useProductSearch } from '../hooks/useProductSearch';
 import { PestField } from './PestField';
 import { ProductField } from './ProductField';
 import { storedSprayInputs } from '../lib/pesticideVerdict';
+import { SPRAY_UNITS } from '../lib/recordSpraying';
 import { SprayApplicationFields } from './SprayApplicationFields';
 import { useSprayMasters } from '../hooks/useSprayMasters';
 import { applicatorLabel } from '../lib/sprayMasters';
@@ -225,7 +226,7 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
   const validation = usePesticideValidation({
     parcelId, productName: value('productName'), registryRef: value('productRegistryRef'),
     cropId, date: day,
-    dose: value('productRate'), unit: value('productRateUnit') || 'L/ha', target: value('target'),
+    dose: value('productRate'), unit: value('productRateUnit'), target: value('target'),
     ready: !standing?.loading,
   });
 
@@ -236,6 +237,14 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
         onChange={(f) => onChange({ ...form, ...f })} />
       <PesticideValidationBadge validation={validation} t={t} />
       <FieldInput label={t('fields.productRate')} field="productRate" type="number" form={form} onChange={onChange} t={t} />
+      <label className="block">
+        <span className={LABEL_CLASS}>{t('fields.productRateUnit')}{missing.includes('productRateUnit') ? ' *' : ''}</span>
+        <select id="spray-complete-unit" value={value('productRateUnit')}
+          onChange={(e) => onChange({ ...form, productRateUnit: e.target.value })} className={INPUT_CLASS}>
+          {!value('productRateUnit') && <option value="">—</option>}
+          {[...new Set([...SPRAY_UNITS, value('productRateUnit')].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
+      </label>
       <PestField id="spray-complete-target" label={t('fields.target')}
         value={typeof form.target === 'string' ? form.target : value('target')}
         pests={validation.pests ?? []} listKey={`${value('productRegistryRef')}|${value('productName')}|${cropId ?? ''}`}
@@ -532,7 +541,8 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
   );
   const sprayEditable = opType === 'spraying' && canEdit;
   const standing = useStandingCrops(sprayEditable ? operation.hasAgriParcel?.object : undefined, completedOn);
-  const sprayMissing = sprayEditable ? sprayingMissing(form, standing.data) : [];
+  const sprayMissing = sprayEditable
+    ? sprayingMissing(form, standing.data, storedSprayInputs(operation as unknown as Record<string, unknown>)) : [];
   const sprayShown = opType === 'spraying' && status === 'completed';
   const planned = plannedWindow(operation as unknown as Record<string, unknown>);
   // The crop's name and the parcel zone (for the start time) of a stored spraying, read like the form reads them.

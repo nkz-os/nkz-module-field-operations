@@ -29,6 +29,16 @@ describe('OperationDetail completion form', () => {
     expect(h).toContain('sprayLegal.treatedAreaHa');
     expect(button(h)).toContain('disabled=""');
   });
+
+  it('spraying: the dose unit is asked for, with none chosen unless the operation carries one', () => {
+    const page = (over: Record<string, unknown>) => renderToStaticMarkup(
+      <OperationDetail parcel="North field" operation={{ ...op('spraying'), ...over } as unknown as Operation} onClose={() => {}} onSaved={() => {}} />);
+    const select = (h: string) => /<select id="spray-complete-unit".*?<\/select>/.exec(h)?.[0] ?? '';
+    expect(select(page({}))).toContain('<option value="" selected="">');
+    const stored = select(page({ productRateUnit: { value: 'kg/ha' } }));
+    expect(stored).toContain('<option value="kg/ha" selected="">');
+    expect(stored).not.toContain('value=""');
+  });
 });
 
 describe('OperationDetail completed spraying', () => {

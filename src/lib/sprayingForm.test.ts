@@ -10,11 +10,11 @@ import {
 const A = { crop_id: 'urn:ngsi-ld:AgriCrop:t:p1:a', species: 'TRZAX', role: 'main_crop', name: null };
 const B = { crop_id: 'urn:ngsi-ld:AgriCrop:t:p1:b', species: 'VICSA', role: 'cover_crop', name: null };
 const zoned = (crops = [A]): StandingCrops => ({ date: '2026-11-10', timeZone: 'Europe/Madrid', crops });
-const FULL = { productRegistryRef: 'ES-00001', treatedAreaHa: '2,5' };
+const FULL = { productRegistryRef: 'ES-00001', productRateUnit: 'kg/ha', treatedAreaHa: '2,5' };
 
 describe('sprayingMissing', () => {
   it('requires the registry number, a positive treated area and, when crops stand, the crop', () => {
-    expect(sprayingMissing({}, zoned([A, B]))).toEqual(['productRegistryRef', 'treatedAreaHa', 'crop_id']);
+    expect(sprayingMissing({}, zoned([A, B]))).toEqual(['productRegistryRef', 'productRateUnit', 'treatedAreaHa', 'crop_id']);
     expect(sprayingMissing({ ...FULL, treatedAreaHa: '0' }, zoned())).toEqual(['treatedAreaHa']);
     expect(sprayingMissing({ ...FULL, crop_id: B.crop_id }, zoned([A, B]))).toEqual([]);
   });
@@ -26,18 +26,31 @@ describe('sprayingMissing', () => {
   });
 });
 
+describe('the dose unit', () => {
+  const bare = { productRegistryRef: 'ES-00001', treatedAreaHa: '2,5' };
+  it('is asked for when neither the form nor the stored operation gives it', () => {
+    expect(sprayingMissing(bare, zoned())).toEqual(['productRateUnit']);
+    expect(sprayingMissing(bare, zoned(), { productRateUnit: '' })).toEqual(['productRateUnit']);
+    expect(sprayingMissing(bare, zoned(), { productRateUnit: 'g/ha' })).toEqual([]);
+  });
+  it('is never invented: an empty one is not sent', () => {
+    const r = prepareSprayingBody({ ...bare, productRateUnit: ' ' }, zoned());
+    expect(r.ok && 'productRateUnit' in r.body).toBe(false);
+  });
+});
+
 describe('prepareSprayingBody', () => {
   it('sends numbers as numbers, the start time, the stage and the crop', () => {
     const r = prepareSprayingBody({ ...FULL, startTime: '08:30', phenologicalStage: '7', productName: 'X' }, zoned());
     expect(r).toEqual({ ok: true, body: {
-      productRegistryRef: 'ES-00001', treatedAreaHa: 2.5, startTime: '08:30', phenologicalStage: '07',
+      productRegistryRef: 'ES-00001', productRateUnit: 'kg/ha', treatedAreaHa: 2.5, startTime: '08:30', phenologicalStage: '07',
       productName: 'X', crop_id: A.crop_id,
     } });
   });
 
   it('leaves empty optional fields out', () => {
     const r = prepareSprayingBody({ ...FULL, startTime: '', phenologicalStage: ' ', crop_id: '', target: '  ' }, zoned([A, B]));
-    expect(r.ok && r.body).toEqual({ productRegistryRef: 'ES-00001', treatedAreaHa: 2.5 });
+    expect(r.ok && r.body).toEqual({ productRegistryRef: 'ES-00001', productRateUnit: 'kg/ha', treatedAreaHa: 2.5 });
   });
   it('sends the pest trimmed, as the catalogue names it', () => {
     const r = prepareSprayingBody({ ...FULL, target: ' Caracoles ' }, zoned());

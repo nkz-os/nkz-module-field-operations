@@ -26,7 +26,7 @@ export interface SprayRecordForm {
 }
 
 export const EMPTY_SPRAY_FORM: SprayRecordForm = {
-  parcelId: '', date: '', productName: '', productRate: '', productRateUnit: 'L/ha', productRegistryRef: '',
+  parcelId: '', date: '', productName: '', productRate: '', productRateUnit: '', productRegistryRef: '',
   target: '', treatedAreaHa: '', crop_id: '', startTime: '', phenologicalStage: '', machine: '', hasOperator: '',
 };
 
@@ -41,7 +41,7 @@ function positive(raw: string): boolean {
   return s !== '' && Number.isFinite(v) && v > 0;
 }
 
-/** Register fields still missing (registry number, treated area, crop when one stands that day). */
+/** Register fields still missing (registry number, dose unit, treated area, crop when one stands that day). */
 export function sprayRecordMissing(f: SprayRecordForm, standing: StandingCrops | null): SprayRequired[] {
   return sprayingMissing(f as unknown as Record<string, unknown>, standing);
 }
@@ -72,8 +72,8 @@ export function buildSprayRecordBody(
   const body: Record<string, unknown> = {
     operation_type: 'spraying', parcel_id: f.parcelId, date: f.date, client_id: clientId,
     productName: f.productName.trim(), productRate: Number(f.productRate.trim().replace(',', '.')),
-    productRateUnit: f.productRateUnit || 'L/ha',
   };
+  if (f.productRateUnit) body.productRateUnit = f.productRateUnit;
   if (f.target.trim()) body.target = f.target.trim();
   for (const [k, v] of Object.entries(prepared.body)) {
     if (v !== '' && v !== undefined && v !== null) body[k] = v;

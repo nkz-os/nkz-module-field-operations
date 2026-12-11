@@ -11,7 +11,7 @@ const zone = (crops = [WHEAT], timeZone: string | null = 'Europe/Madrid'): Stand
   ({ date: '2026-12-04', timeZone, crops });
 const filled = (over: Partial<SprayRecordForm> = {}): SprayRecordForm => ({
   ...EMPTY_SPRAY_FORM, parcelId: 'urn:ngsi-ld:AgriParcel:acme:p1', date: '2026-12-04', productName: ' Producto A ',
-  productRate: '1,5', productRegistryRef: ' ES-00001 ', treatedAreaHa: '2.5', ...over,
+  productRate: '1,5', productRateUnit: 'L/ha', productRegistryRef: ' ES-00001 ', treatedAreaHa: '2.5', ...over,
 });
 
 describe('sprayParcels', () => {
@@ -36,6 +36,13 @@ describe('canRecordSpraying', () => {
     expect(canRecordSpraying(filled({ productRate: 'abc' }), ready)).toBe(false);
     expect(canRecordSpraying(filled({ productRegistryRef: '' }), ready)).toBe(false);
     expect(canRecordSpraying(filled({ treatedAreaHa: '' }), ready)).toBe(false);
+    expect(canRecordSpraying(filled({ productRateUnit: '' }), ready)).toBe(false);
+  });
+  it('starts with no dose unit, so the one sent is the one chosen', () => {
+    expect(EMPTY_SPRAY_FORM.productRateUnit).toBe('');
+    expect(sprayRecordMissing(filled({ productRateUnit: '' }), zone())).toEqual(['productRateUnit']);
+    const r = buildSprayRecordBody(filled({ productRateUnit: '' }), zone(), ID);
+    expect(r.ok && Object.keys(r.body)).not.toContain('productRateUnit');
   });
   it('waits for the crops of the day, and asks for one when several stand', () => {
     expect(canRecordSpraying(filled(), { data: null, loading: true })).toBe(false);

@@ -20,10 +20,10 @@ describe('loadStandingCrops', () => {
 
   it('in that state the form asks no crop and sends no start time or crop: only fields an older backend already stored', async () => {
     const standing = (await loadStandingCrops('urn:p', '2026-11-10', answer(404, {}))).data;
-    const form = { productName: 'X', productRate: 2, productRegistryRef: 'ES-00001', treatedAreaHa: '2,5',
+    const form = { productName: 'X', productRate: 2, productRateUnit: 'L/ha', productRegistryRef: 'ES-00001', treatedAreaHa: '2,5',
       phenologicalStage: '7', crop_id: 'urn:stale' };
     expect(sprayingMissing(form, standing)).toEqual([]);
     expect(prepareSprayingBody(form, standing)).toEqual({ ok: true, body: {
-      productName: 'X', productRate: 2, productRegistryRef: 'ES-00001', treatedAreaHa: 2.5, phenologicalStage: '07' } });
+      productName: 'X', productRate: 2, productRateUnit: 'L/ha', productRegistryRef: 'ES-00001', treatedAreaHa: 2.5, phenologicalStage: '07' } });
   });
 });
