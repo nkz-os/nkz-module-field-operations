@@ -7,6 +7,7 @@ signature checks out, and the operator is the verified user.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import re
@@ -37,6 +38,7 @@ from ..services.spray_time import (
     parse_start_time, start_instants,
 )
 from ..state_machine import validate_sowing_method
+from .cue_bridge import _get_roles as roles_of, register_completed
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/field-operations", tags=["record"])
@@ -348,7 +350,14 @@ async def record_operation(request: Request, body: dict):
         _unprocessable("invalid_parcel", "parcel_id is not a parcel id")
     day = _parse_day(body.get("date"))
     if op_type in NEW_TYPES:
-        return await _record_fact(tenant_id, user_id, op_type, day, body)
+        answer = await _record_fact(tenant_id, user_id, op_type, day, body)
+        if op_type == "spraying":
+            # A repeated request too: the first one may have saved without registering.
+            content = json.loads(answer.body)
+            registration = await register_completed(tenant_id, content.get("operation_id"), roles_of(request))
+            if registration:
+                return JSONResponse(status_code=answer.status_code, content={**content, "registration": registration})
+        return answer
     error = validate_sowing_method(op_type, body)
     if error:
         _unprocessable("invalid_sowing_method", error)

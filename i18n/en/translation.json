@@ -167,11 +167,24 @@
     "possibleDuplicate": "Possible duplicate of a manually recorded irrigation"
   },
 
+  "registration": {
+    "registered": "Saved and registered in the CUE",
+    "incomplete": "Legal data is missing: complete it in CUE > Register.",
+    "notRegistered": "Saved, but not registered in the CUE",
+    "notConfirmed": "Saved, but its registration in the CUE is not confirmed",
+    "notConfirmedHint": "It may have been registered: check CUE > Register or try again.",
+    "retry": "Try again",
+    "reason": {
+      "needs_adviser": "A technical adviser or an administrator registers it, in CUE > Register.",
+      "unavailable": "The CUE is not available right now."
+    }
+  },
   "siex": {
     "register": "Register in SIEX",
+    "registerCue": "Register in the CUE",
     "refused": {
       "treatment_not_valid": "The treatment does not meet the legal conditions of the product (authorisation, crop, pest, dose or pre-harvest interval).",
-      "record_withdrawn": "This SIEX record was withdrawn; restore it from the CUE notebook.",
+      "record_withdrawn": "This record was withdrawn; it is restored in CUE > Register.",
       "record_in_submission": "The record is already in a submission to the administration and cannot be changed.",
       "operation_not_completed": "Only completed operations can be registered.",
       "operation_type_mismatch": "This type of operation is not registered in SIEX.",
@@ -180,8 +193,8 @@
       "operation_date_missing": "The operation has no date.",
       "parcel_not_found": "The parcel of the operation cannot be found.",
       "aplicador_not_found": "The applicator does not exist or is not active.",
-      "generic": "Could not register in SIEX. Try again later.",
-      "forbidden": "Only a field manager or an administrator can register in SIEX."
+      "generic": "Could not register in the CUE. Try again later.",
+      "forbidden": "Only a technical adviser or an administrator can register in the CUE."
     }
   },
 

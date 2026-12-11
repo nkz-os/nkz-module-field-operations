@@ -14,6 +14,8 @@ import { ProductField } from './ProductField';
 import { useProductSearch } from '../hooks/useProductSearch';
 import type { CatalogProduct } from '../lib/productCatalog';
 import { SprayLegalFields } from './OperationDetail';
+import { registrationOf, type RegistrationOutcome } from '../lib/registration';
+import RegistrationResult from './RegistrationResult';
 import { chosenCrop } from '../lib/sprayingForm';
 import { localToday } from './RecordOperationModal';
 import { SprayApplicationFields } from './SprayApplicationFields';
@@ -165,6 +167,7 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
   const [form, setForm] = useState<SprayRecordForm>({ ...EMPTY_SPRAY_FORM, date: localToday() });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ id: string; message: string; outcome: RegistrationOutcome } | null>(null);
   // One id per treatment: a retry after a lost answer finds the same record instead of a second one.
   const clientId = useRef<string>(newClientId());
   const standing = useStandingCrops(form.parcelId || undefined, form.date);
@@ -219,7 +222,10 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
         return;
       }
       const parcel = parcels.find((x) => x.id === form.parcelId)?.name ?? '';
-      onRecorded(t('recordSpray.success', { product: form.productName.trim(), parcel, date: form.date }));
+      const message = t('recordSpray.success', { product: form.productName.trim(), parcel, date: form.date });
+      const outcome = registrationOf(data);
+      if (outcome && data.operation_id) setSaved({ id: data.operation_id, message, outcome });
+      else onRecorded(message);
     } catch {
       setError(t('record.error.generic'));
     } finally {
@@ -227,6 +233,9 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
     }
   };
 
+  if (saved) {
+    return <RegistrationResult operationId={saved.id} outcome={saved.outcome} onClose={() => onRecorded(saved.message)} />;
+  }
   return (
     <SprayRecordView loading={loading} loadError={loadError} parcels={parcels} form={form} today={localToday()}
       standing={standing} validation={validation} products={products} masters={masters} saving={saving} error={error} onChange={change}

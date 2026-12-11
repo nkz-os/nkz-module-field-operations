@@ -8,6 +8,7 @@ from nkz_platform_sdk.crop_timeline import load_crop_data, local_today, normaliz
 from nkz_platform_sdk.orion import OrionClient
 
 from .. import config
+from .cue_bridge import register_completed
 
 from ..services import irrigation_bridge
 from ..config import VALID_OPERATION_TYPES, VALID_STATUSES
@@ -423,6 +424,10 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
                 "complete: meter review not written tenant=%s operation=%s meter=%s: %s",
                 tenant_id, operation_id, sensor_id, exc,
             )
+    if spraying:
+        registration = await register_completed(tenant_id, operation_id, _get_roles(request))
+        if registration:
+            result = {**(result or {}), "registration": registration}
     return result
 
 
