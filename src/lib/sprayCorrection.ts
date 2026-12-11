@@ -113,11 +113,11 @@ export const ERRORS = ['invalid_operator', 'applicator_needs_master', 'not_a_com
   'record_in_submission', 'cue_unavailable', 'legacy_record_link', 'applicator_not_in_master', 'record_mismatch',
   'fields_go_together', 'invalid_number', 'invalid_text', 'invalid_unit', 'invalid_date', 'future_date', 'invalid_start_time',
   'parcel_timezone_missing', 'parcel_timezone_invalid', 'crop_not_standing', 'no_crop_that_day', 'crop_data_unavailable',
-  'invalid_phenological_stage', 'invalid_reason'];
+  'invalid_phenological_stage', 'invalid_reason', 'invalid_efficacy', 'invalid_notes'];
 const VERDICTS = ['valido', 'no_valido', 'no_validado'];
 
-/** What to tell the user about the answer of a correction. */
-export function correctionOutcome(status: number, body: unknown): CorrectionOutcome {
+/** What to tell the user about the answer of a correction, or of an assessment (same answer, its own words). */
+export function correctionOutcome(status: number, body: unknown, group: 'sprayCorrection' | 'sprayAssess' = 'sprayCorrection'): CorrectionOutcome {
   if (status === 403) return { tone: 'error', keys: ['sprayCorrection.error.forbidden'] };
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   if (status < 200 || status >= 300) {
@@ -127,7 +127,7 @@ export function correctionOutcome(status: number, body: unknown): CorrectionOutc
   }
   const changed = Array.isArray(b.changed) && b.changed.length > 0;
   if (b.reregistered === true) {
-    const keys = ['sprayCorrection.done.reregistered'];
+    const keys = [`${group}.done.reregistered`];
     // The rebuild judges the whole treatment again against today's catalogue: say when the verdict moved.
     const after = b.validacion_despues;
     if (typeof after === 'string' && VERDICTS.includes(after) && after !== b.validacion_antes) {
@@ -136,10 +136,10 @@ export function correctionOutcome(status: number, body: unknown): CorrectionOutc
     }
     return { tone: 'success', keys };
   }
-  if (b.retry === true) return { tone: 'warning', keys: ['sprayCorrection.done.retry'] };
+  if (b.retry === true) return { tone: 'warning', keys: [`${group}.done.retry`] };
   if (b.cue_status !== undefined) {
-    return { tone: 'warning', keys: ['sprayCorrection.done.cueRefused', siexRefusalKey({ detail: b.cue_error }, Number(b.cue_status))] };
+    return { tone: 'warning', keys: [`${group}.done.cueRefused`, siexRefusalKey({ detail: b.cue_error }, Number(b.cue_status))] };
   }
-  if (b.registered === false) return { tone: 'success', keys: [changed ? 'sprayCorrection.done.notRegistered' : 'sprayCorrection.done.nothingToDo'] };
-  return { tone: 'success', keys: ['sprayCorrection.done.nothingToDo'] };
+  if (b.registered === false) return { tone: 'success', keys: [changed ? `${group}.done.notRegistered` : `${group}.done.nothingToDo`] };
+  return { tone: 'success', keys: [`${group}.done.nothingToDo`] };
 }

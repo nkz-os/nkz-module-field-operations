@@ -84,7 +84,8 @@ def _plain(attr: Any) -> Any:
     return attr
 
 
-def _stored(entity: dict, name: str) -> Any:
+def stored_value(entity: dict, name: str) -> Any:
+    """A stored attribute under any of its spellings, or None."""
     if name == "phenologicalStage":
         return read_phenological_stage(entity)
     terms = ("target", "targetPest") if name == "target" else (name,)  # targetPest: the legacy name
@@ -129,7 +130,7 @@ async def compute(entity: dict, request: Request, zone: Optional[ZoneInfo], toda
     """
     out = Changes()
     for name, value in request.attrs.items():
-        stored = _stored(entity, name)
+        stored = stored_value(entity, name)
         if not _same(stored, value):
             out.log[name] = (stored, value)
             out.update[name] = _property(value)
@@ -157,7 +158,7 @@ async def compute(entity: dict, request: Request, zone: Optional[ZoneInfo], toda
         out.update["startedAt"], out.update["endedAt"] = _moment(started), _moment(ended)
         if moved:
             out.log["date"] = (stored_day, day.isoformat())
-            if _RECORD_ORDER.match(str(_stored(entity, "workOrder") or "")):  # it states the day of the record
+            if _RECORD_ORDER.match(str(stored_value(entity, "workOrder") or "")):  # it states the day of the record
                 out.update["workOrder"] = _property(f"REG-{day.isoformat()}")
         if retimed:
             out.log["startTime"] = (stored_start.strftime("%H:%M") if stored_start else None, start.strftime("%H:%M"))

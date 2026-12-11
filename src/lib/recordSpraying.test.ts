@@ -105,3 +105,12 @@ describe('answers', () => {
     expect(sprayRecordErrorKey(undefined)).toBe('record.error.generic');
   });
 });
+
+describe('efficacy and remarks of a record', () => {
+  it('are sent when given', () => {
+    const r = buildSprayRecordBody({ ...EMPTY_SPRAY_FORM, productRate: '1', efficacy: 'poor', notes: ' n ' }, null, 'c1');
+    expect(r.ok && r.body).toMatchObject({ efficacy: 'poor', notes: 'n' });
+    const none = buildSprayRecordBody({ ...EMPTY_SPRAY_FORM, productRate: '1' }, null, 'c1');
+    expect(none.ok && ('efficacy' in none.body || 'notes' in none.body)).toBe(false);
+  });
+});

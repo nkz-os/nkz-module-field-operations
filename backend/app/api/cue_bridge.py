@@ -17,8 +17,9 @@ from ..services import spray_correction
 from ..services.cue_client import list_products
 from ..services.pesticide_validation import crop_identity
 from ..services.record import standing_cycles
-from ..services.record_types import RecordError, operator_ref, spray_equipment
+from ..services.record_types import RecordError, operator_ref, spray_assessment, spray_equipment
 from ..services.spray_time import SprayTimeError, is_user_time, operation_day, parcel_zone
+from ..state_machine import can_transition
 
 logger = logging.getLogger(__name__)
 
@@ -307,37 +308,14 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
         changes["hasOperator"] = (stored_ref or None, ref)
     after_ref = changes["hasOperator"][1] if "hasOperator" in changes else stored_ref
 
-    if not _relationship_object(entity.get("workRecord")) and _relationship_object(entity.get("siexRecordRef")):
-        # A legacy link: its record state cannot be read before writing, so nothing is written.
-        raise HTTPException(409, {"code": "legacy_record_link",
-                                  "detail": "The operation links a legacy CUE record: register it again first"})
-    # Read even without a link: the link is written after CUE answers, so a record may exist unlinked.
-    record = _relationship_object(entity.get("workRecord")) or _record_urn_for(operation_id)
-    status, state = await _record_state(tenant_id, record, after_ref or None)
-    if after_ref and "aplicador_propuesto_valido" not in state:
-        raise HTTPException(502, {"code": "cue_unavailable", "detail": "CUE did not check the applicator"})
+    status, state = await _read_record(tenant_id, operation_id, entity, after_ref)
     ref_valid = bool(after_ref) and state.get("aplicador_propuesto_valido") is True
     if "hasOperator" in changes and not ref_valid:
         raise HTTPException(422, {"code": "applicator_not_in_master",
                                   "detail": "hasOperator names no applicator of this tenant's CUE master"})
     registered = status == 200
     if registered:
-        if any(k not in state for k in _STATE_KEYS):
-            raise HTTPException(502, {"code": "cue_unavailable", "detail": "CUE answered an incomplete record state"})
-        if state.get("operation_id") and state["operation_id"] != operation_id:
-            raise HTTPException(409, {"code": "record_mismatch", "detail": "The linked CUE record is another operation's"})
-        if state["estado"] == "anulado":
-            raise HTTPException(409, {"code": "record_withdrawn", "detail": "The CUE record was withdrawn"})
-        if state["bloqueo_envio"]:
-            raise HTTPException(409, {"code": "record_in_submission", "estado_envio": state["bloqueo_envio"],
-                                      "detail": "A submission to the administration holds the CUE record"})
-
-    if (registered and after_ref and not ref_valid and state.get("aplicador_ref")
-            and after_ref.startswith(f"urn:nkz:cue:{tenant_id}:aplicador:")):
-        # The operation names an applicator of this tenant that the master does not have: rebuilding
-        # would drop the one the record holds. Nothing is written until a known one is chosen.
-        raise HTTPException(422, {"code": "applicator_not_in_master",
-                                  "detail": "The operation's applicator is not in this tenant's CUE master"})
+        _check_updatable(tenant_id, operation_id, state, after_ref, ref_valid)
     result = {"operation_id": operation_id, "changed": sorted(changes), "registered": registered}
     if changes:
         update: dict = dict(fields.update)
@@ -357,18 +335,58 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
                     tenant_id, operation_id, sorted(changes))
         entity = {**entity, **update}
 
+    return await _update_record(tenant_id, operation_id, result, state, lambda: _post_record(
+        tenant_id, entity, get_entity, replace=True, reason=reason, user=_get_user_id(request)))
+
+
+async def _read_record(tenant_id: str, operation_id: str, entity: dict, after_ref: str) -> tuple[int, dict]:
+    """What CUE holds for an operation about to change (``_record_state``); a legacy link is refused."""
+    if not _relationship_object(entity.get("workRecord")) and _relationship_object(entity.get("siexRecordRef")):
+        # A legacy link: its record state cannot be read before writing, so nothing is written.
+        raise HTTPException(409, {"code": "legacy_record_link",
+                                  "detail": "The operation links a legacy CUE record: register it again first"})
+    # Read even without a link: the link is written after CUE answers, so a record may exist unlinked.
+    record = _relationship_object(entity.get("workRecord")) or _record_urn_for(operation_id)
+    status, state = await _record_state(tenant_id, record, after_ref or None)
+    if after_ref and "aplicador_propuesto_valido" not in state:
+        raise HTTPException(502, {"code": "cue_unavailable", "detail": "CUE did not check the applicator"})
+    return status, state
+
+
+def _check_updatable(tenant_id: str, operation_id: str, state: dict, after_ref: str, ref_valid: bool) -> None:
+    """Refuse a record that could not be updated, before anything is written."""
+    if any(k not in state for k in _STATE_KEYS):
+        raise HTTPException(502, {"code": "cue_unavailable", "detail": "CUE answered an incomplete record state"})
+    if state.get("operation_id") and state["operation_id"] != operation_id:
+        raise HTTPException(409, {"code": "record_mismatch", "detail": "The linked CUE record is another operation's"})
+    if state["estado"] == "anulado":
+        raise HTTPException(409, {"code": "record_withdrawn", "detail": "The CUE record was withdrawn"})
+    if state["bloqueo_envio"]:
+        raise HTTPException(409, {"code": "record_in_submission", "estado_envio": state["bloqueo_envio"],
+                                  "detail": "A submission to the administration holds the CUE record"})
+    if (after_ref and not ref_valid and state.get("aplicador_ref")
+            and after_ref.startswith(f"urn:nkz:cue:{tenant_id}:aplicador:")):
+        # The operation names an applicator of this tenant that the master does not have: rebuilding
+        # would drop the one the record holds. Nothing is written until a known one is chosen.
+        raise HTTPException(422, {"code": "applicator_not_in_master",
+                                  "detail": "The operation's applicator is not in this tenant's CUE master"})
+
+
+async def _update_record(tenant_id: str, operation_id: str, result: dict, state: dict, post) -> dict:
+    """Have CUE (``post``, the call to make) bring an operation already written to its record; ``result``
+    plus what CUE answered."""
+    registered, changes = result["registered"], result["changed"]
     if not registered:
         return {**result, "reregistered": False}
     try:
-        resp = await _post_record(tenant_id, entity, get_entity, replace=True,
-                                  reason=reason, user=_get_user_id(request))
+        resp = await post()
     except httpx.HTTPError as exc:
-        logger.warning("spray-correction: CUE unreachable for the rebuild tenant=%s operation=%s: %s",
+        logger.warning("record update: CUE unreachable for the update tenant=%s operation=%s: %s",
                        tenant_id, operation_id, exc)
         return {**result, "reregistered": False, "retry": True}
     if resp.status_code in _CUE_REFUSALS or resp.status_code in (401, 403):
         # A decision of CUE, or a configuration fault: retrying the same call would not change it.
-        logger.warning("spray-correction: CUE refused the rebuild tenant=%s operation=%s status=%s",
+        logger.warning("record update: CUE refused the update tenant=%s operation=%s status=%s",
                        tenant_id, operation_id, resp.status_code)
         return {**result, "reregistered": False, "cue_status": resp.status_code, "cue_error": _cue_error(resp)}
     try:
@@ -376,15 +394,71 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
     except ValueError:
         answer = None
     if not isinstance(answer, dict):
-        logger.warning("spray-correction: CUE failed the rebuild tenant=%s operation=%s status=%s",
+        logger.warning("record update: CUE failed the update tenant=%s operation=%s status=%s",
                        tenant_id, operation_id, resp.status_code)
         return {**result, "reregistered": False, "retry": True}
     if answer.get("sin_cambios") is True and not changes:
         return {**result, "reregistered": False}
-    # The rebuild judges the whole treatment again against today's catalogue: the verdict may change.
+    # A correction is judged again against today's catalogue: the verdict may change.
     return {**result, "reregistered": True, "siex_id": answer.get("id", ""),
             "validacion_antes": state.get("validacion_estado"),
             "validacion_despues": answer.get("validacion_estado"), "faltan": answer.get("faltan", [])}
+
+
+@router.post("/operations/{operation_id}/spray-assessment")
+async def assess_spraying(operation_id: str, request: Request, body: dict):
+    """Record the efficacy and the remarks of a completed spraying, on the operation and its CUE record.
+
+    Whoever may complete an operation may assess it; no reason is asked. A given value replaces the
+    stored one, an absent one stays. CUE takes these two and nothing else: the rest of the record and its
+    verdict stay. Refused, nothing written, when its CUE record could not follow.
+    """
+    tenant_id = _get_tenant(request)
+    from .operations import _get_user_id, _log_with, _resolve_actor
+    if not can_transition("incomplete", "completed", _resolve_actor(_get_roles(request))).allowed:
+        raise HTTPException(403, "Not allowed to assess a spraying")
+    try:
+        wanted = spray_assessment(body)
+    except RecordError as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+    if not wanted:
+        raise HTTPException(422, {"code": "missing_fields", "detail": "give efficacy or notes"})
+
+    from ..orion_ops import get_entity, update_entity_attrs
+    entity = await asyncio.to_thread(get_entity, tenant_id, operation_id)
+    if not entity:
+        raise HTTPException(404, f"Operation not found: {operation_id}")
+    if (entity.get("operationType", {}).get("value") != "spraying"
+            or entity.get("status", {}).get("value") != "completed"):
+        raise HTTPException(409, {"code": "not_a_completed_spraying",
+                                  "detail": "Only a completed spraying can be assessed"})
+    changes = {k: (old, new) for k, new in wanted.items()
+               if (old := spray_correction.stored_value(entity, k)) != new}
+    # The applicator is not checked: the record keeps the one it has.
+    status, state = await _read_record(tenant_id, operation_id, entity, "")
+    registered = status == 200
+    if registered:
+        _check_updatable(tenant_id, operation_id, state, "", False)
+    if changes:
+        update = {k: {"type": "Property", "value": new} for k, (_, new) in changes.items()}
+        entry = {"field": sorted(changes)[0], "by": _get_user_id(request),
+                 "at": datetime.now(timezone.utc).isoformat(), "method": "assessment",
+                 "fields": {k: {"old": old, "new": new} for k, (old, new) in sorted(changes.items())}}
+        entry["old"], entry["new"] = changes[entry["field"]]
+        update["modificationLog"] = _log_with(entity, entry)
+        await asyncio.to_thread(update_entity_attrs, tenant_id, operation_id, update)
+        logger.info("spray-assessment: written tenant=%s operation=%s fields=%s",
+                    tenant_id, operation_id, sorted(changes))
+    return await _update_record(tenant_id, operation_id, {
+        "operation_id": operation_id, "changed": sorted(changes), "registered": registered}, state,
+        lambda: _post_assessment(tenant_id, operation_id, _get_user_id(request)))
+
+
+async def _post_assessment(tenant_id: str, operation_id: str, user: str):
+    """CUE reads the two values from the operation, so the same call repairs one that failed."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        return await client.post(f"{_CUE}/tratamientos/valoracion", headers=_cue_headers(tenant_id),
+                                 json={"operation_id": operation_id, "usuario": user})
 
 
 async def _field_changes(tenant_id: str, entity: dict, wanted) -> spray_correction.Changes:

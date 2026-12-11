@@ -14,6 +14,7 @@ describe('sprayingSummary', () => {
     expect(sprayingSummary(stored, 'Europe/Madrid')).toEqual({
       product: 'Producto A', registry: 'ES-00001', dose: '1.5 kg/ha', treatedAreaHa: '2.5 ha', target: 'Oidio',
       startTime: '09:30', bbch: '07', cropId: 'urn:ngsi-ld:AgriCrop:acme:c1', equipment: null, operatorRef: null,
+      efficacy: null, notes: null,
     });
   });
   it('reads the equipment, collapsed or not, and the applicator reference', () => {

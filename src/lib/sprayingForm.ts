@@ -67,7 +67,7 @@ export function prepareSprayingBody(
   standing: StandingCrops | null,
 ): { ok: true; body: Record<string, unknown> } | { ok: false; errorKey: string } {
   const body: Record<string, unknown> = { ...form };
-  for (const k of ['startTime', 'phenologicalStage', 'treatedAreaHa', 'crop_id', 'target', 'machine', 'hasOperator']) delete body[k];
+  for (const k of ['startTime', 'phenologicalStage', 'treatedAreaHa', 'crop_id', 'target', 'machine', 'hasOperator', 'efficacy', 'notes']) delete body[k];
   if (!text(form.productRateUnit)) delete body.productRateUnit;  // the stored unit, if any, stays
   const area = num(form.treatedAreaHa);
   if (area !== undefined) body.treatedAreaHa = area;
@@ -77,6 +77,7 @@ export function prepareSprayingBody(
   if (machine) body.machine = machine;  // written as the official machine: [{ idmachine }]
   const operator = text(form.hasOperator);
   if (operator) body.hasOperator = operator;  // the CUE applicator reference, as listed
+  for (const k of ['efficacy', 'notes']) if (text(form[k])) body[k] = text(form[k]);
   const stageRaw = text(form.phenologicalStage);
   if (stageRaw) {
     const stage = bbch(stageRaw);
@@ -125,6 +126,7 @@ export function proposedStartTime(op: Operation, timeZone: string | null, day: s
 const KNOWN = new Set([
   'invalid_start_time', 'parcel_timezone_missing', 'parcel_timezone_invalid', 'crop_not_standing',
   'invalid_phenological_stage', 'crop_data_unavailable', 'invalid_operator', 'applicator_needs_master', 'invalid_unit',
+  'invalid_efficacy', 'invalid_notes',
 ]);
 
 /** i18n key for a spraying legal-field error code from the API, or null for any other. */
