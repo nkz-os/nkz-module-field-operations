@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { correctionBody, correctionOutcome, sprayCorrectionUrl, storedCorrection } from './sprayCorrection';
+import {
+  EMPTY_CORRECTION, correctionBody, correctionOutcome, enclosuresMayNotFit, sprayCorrectionUrl, storedCorrection,
+} from './sprayCorrection';
 
 const REF = 'urn:nkz:cue:acme:aplicador:4';
 
@@ -11,33 +13,52 @@ describe('sprayCorrectionUrl', () => {
 });
 
 describe('storedCorrection', () => {
-  it('reads the operation as the broker answers it, whatever the attribute name', () => {
-    expect(storedCorrection({ machine: { type: 'Property', value: [{ idmachine: 'ROMA-1' }] }, hasOperator: { type: 'Relationship', object: REF } }))
-      .toEqual({ machine: 'ROMA-1', hasOperator: REF });
-    expect(storedCorrection({})).toEqual({ machine: '', hasOperator: '' });
+  const op = {
+    machine: { type: 'Property', value: [{ idmachine: 'ROMA-1' }] }, hasOperator: { type: 'Relationship', object: REF },
+    productName: { type: 'Property', value: 'A' }, productRate: { type: 'Property', value: 1.5 },
+    'https://nkz-os.org/ns/treatedAreaHa': { type: 'Property', value: 2 }, timeSource: { type: 'Property', value: 'user' },
+    startedAt: { type: 'Property', value: { '@value': '2026-06-30T22:30:00Z' } },
+    endedAt: { type: 'Property', value: { '@value': '2026-06-30T22:30:00Z' } },
+    refAgriCrop: { type: 'Relationship', object: 'urn:crop' },
+  };
+  it('reads the operation as the broker answers it, in the parcel time zone', () => {
+    expect(storedCorrection(op, 'Europe/Madrid')).toEqual({
+      ...EMPTY_CORRECTION, machine: 'ROMA-1', hasOperator: REF, productName: 'A', productRate: '1.5', treatedAreaHa: '2',
+      date: '2026-07-01', startTime: '00:30', crop_id: 'urn:crop' });
+  });
+  it('without a zone gives no start time, never one of the browser', () => {
+    expect(storedCorrection(op)).toMatchObject({ startTime: '', date: '2026-06-30' });
+    expect(storedCorrection({})).toEqual(EMPTY_CORRECTION);
+  });
+  it('a default stamp is not a start time', () => {
+    expect(storedCorrection({ ...op, timeSource: undefined }, 'Europe/Madrid')).toMatchObject({ startTime: '', date: '2026-06-30' });
   });
 });
 
 describe('correctionBody', () => {
-  it('sends the chosen values, trimmed, with the reason (the backend skips unchanged ones)', () => {
-    expect(correctionBody({ machine: ' ROMA-1 ', hasOperator: REF }, ' wrong person '))
-      .toEqual({ machine: 'ROMA-1', hasOperator: REF, reason: 'wrong person' });
-    expect(correctionBody({ machine: 'ROMA-2', hasOperator: '' }, 'x')).toEqual({ machine: 'ROMA-2', reason: 'x' });
+  const stored = { ...EMPTY_CORRECTION, productName: 'A', productRegistryRef: 'ES-1', productRate: '2', productRateUnit: 'L/ha', machine: 'ROMA-1' };
+  it('sends only what changed, trimmed, with the reason', () => {
+    expect(correctionBody({ ...stored, machine: ' ROMA-2 ', treatedAreaHa: '3' }, ' typo ', stored))
+      .toEqual({ machine: 'ROMA-2', treatedAreaHa: '3', reason: 'typo' });
+    expect(correctionBody(stored, 'again', stored)).toEqual({ reason: 'again' });
   });
-
-  it('sends only what changed from the stored values, or all of them when nothing did (a retry)', () => {
-    const stored = { machine: 'ROMA-1', hasOperator: REF };
-    expect(correctionBody({ machine: 'ROMA-2', hasOperator: REF }, 'x', stored)).toEqual({ machine: 'ROMA-2', reason: 'x' });
-    expect(correctionBody({ machine: 'ROMA-2', hasOperator: '' }, 'x', stored)).toEqual({ machine: 'ROMA-2', reason: 'x' });
-    expect(correctionBody(stored, 'x', stored)).toEqual({ ...stored, reason: 'x' });
+  it('product and number, dose and unit, go together', () => {
+    expect(correctionBody({ ...stored, productRate: '3' }, 'x', stored)).toEqual({ productRate: '3', productRateUnit: 'L/ha', reason: 'x' });
+    expect(correctionBody({ ...stored, productName: 'B', productRegistryRef: '' }, 'x', stored)).toBe('sprayCorrection.error.fields_go_together');
   });
-
   it('an empty field is never sent: it does not remove anything', () => {
-    expect(correctionBody({ machine: '', hasOperator: '' }, 'x')).toBe('sprayCorrection.fieldRequired');
+    expect(correctionBody(EMPTY_CORRECTION, 'x', stored)).toEqual({ reason: 'x' });
   });
-
   it('asks for the reason', () => {
-    expect(correctionBody({ machine: 'ROMA-2' }, '  ')).toBe('sprayCorrection.reasonRequired');
+    expect(correctionBody(stored, '  ', stored)).toBe('sprayCorrection.reasonRequired');
+  });
+});
+
+describe('enclosuresMayNotFit', () => {
+  it('when the area, the day or the crop changes, and only then', () => {
+    const stored = { ...EMPTY_CORRECTION, treatedAreaHa: '2', date: '2026-06-30', crop_id: 'a' };
+    for (const k of ['treatedAreaHa', 'date', 'crop_id']) expect(enclosuresMayNotFit({ ...stored, [k]: 'z' }, stored)).toBe(true);
+    expect(enclosuresMayNotFit({ ...stored, machine: 'z' }, stored)).toBe(false);
   });
 });
 

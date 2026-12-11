@@ -1,8 +1,7 @@
-// Correct the applicator and the equipment of a completed spraying (the only fields that change after
-// completion), then let the backend rebuild its CUE record.
+// Correct a completed spraying (every register field but the parcel), then let the backend rebuild its CUE record.
 import { SENSOR_OPERATION_MANAGER_ROLES } from './sensorOperation';
 import { siexRefusalKey } from './siexRefusal';
-import { sprayingSummary } from './sprayingSummary';
+import { attr, sprayingSummary, text } from './sprayingSummary';
 
 /** Roles that may correct: the same as for sensor operations (the backend checks the same rule). */
 export const SPRAY_CORRECTION_ROLES = SENSOR_OPERATION_MANAGER_ROLES;
@@ -12,32 +11,93 @@ export function sprayCorrectionUrl(apiBase: string, operationId: string): string
   return `${apiBase}/cue/operations/${encodeURIComponent(operationId)}/spray-correction`;
 }
 
-export type CorrectionBody = { machine?: string; hasOperator?: string; reason: string };
-
-/** The two correctable fields as the operation holds them, read as its summary shows them. */
-export function storedCorrection(operation: Record<string, unknown>): { machine: string; hasOperator: string } {
-  const s = sprayingSummary(operation);
-  return { machine: s.equipment ?? '', hasOperator: s.operatorRef ?? '' };
+/** The correctable fields as the form holds them (all text; empty = none). */
+export interface CorrectionForm {
+  productName: string;
+  productRegistryRef: string;
+  productRate: string;
+  productRateUnit: string;
+  target: string;
+  treatedAreaHa: string;
+  date: string;
+  startTime: string;
+  phenologicalStage: string;
+  crop_id: string;
+  machine: string;
+  hasOperator: string;
 }
+
+export const EMPTY_CORRECTION: CorrectionForm = {
+  productName: '', productRegistryRef: '', productRate: '', productRateUnit: '', target: '', treatedAreaHa: '', date: '',
+  startTime: '', phenologicalStage: '', crop_id: '', machine: '', hasOperator: '',
+};
+
+export type CorrectionBody = { reason: string } & Partial<Record<keyof CorrectionForm, string>>;
+
+/** The parcel of an operation, under its current or its legacy name. */
+export function parcelOf(operation: Record<string, unknown>): string {
+  return text(attr(operation, 'hasAgriParcel') ?? attr(operation, 'refAgriParcel')) ?? '';
+}
+
+/** The day of a stored spraying, as the backend reads it: the local day of a start time the user gave,
+ * else the date of its stamp. */
+export function correctionDay(operation: Record<string, unknown>, timeZone: string | null): string {
+  const started = text(attr(operation, 'startedAt'));
+  if (timeZone && started && text(attr(operation, 'timeSource')) === 'user') {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(started));
+    } catch {
+      // fall through to the stamp
+    }
+  }
+  return (text(attr(operation, 'endedAt')) ?? started ?? '').slice(0, 10);
+}
+
+/** The correctable fields as the operation holds them, read as its summary shows them. */
+export function storedCorrection(operation: Record<string, unknown>, timeZone: string | null = null): CorrectionForm {
+  const s = sprayingSummary(operation, timeZone ?? undefined);
+  return {
+    productName: s.product ?? '',
+    productRegistryRef: s.registry ?? '',
+    productRate: text(attr(operation, 'productRate')) ?? '',
+    productRateUnit: text(attr(operation, 'productRateUnit')) ?? '',
+    target: s.target ?? '',
+    treatedAreaHa: text(attr(operation, 'treatedAreaHa')) ?? '',
+    date: correctionDay(operation, timeZone),
+    startTime: timeZone ? s.startTime ?? '' : '',
+    phenologicalStage: s.bbch ?? '',
+    crop_id: s.cropId ?? text(attr(operation, 'refAgriCrop')) ?? '',
+    machine: s.equipment ?? '',
+    hasOperator: s.operatorRef ?? '',
+  };
+}
+
+const FIELDS = Object.keys(EMPTY_CORRECTION) as (keyof CorrectionForm)[];
+const PAIRS: [keyof CorrectionForm, keyof CorrectionForm][] = [['productName', 'productRegistryRef'], ['productRate', 'productRateUnit']];
 
 /** The request body, or the translation key of what is missing. Empty fields are left as stored (never removed).
  * Only what differs from `stored` (read when the form opened) is sent, so a field the user did not touch is never
- * written back. With no difference the values go as they are: the backend then only rebuilds a CUE record that lags. */
-export function correctionBody(
-  form: Record<string, unknown>, reason: string, stored: Record<string, unknown> = {},
-): CorrectionBody | string {
-  const text = (raw: unknown) => (typeof raw === 'string' ? raw.trim() : '');
-  const machine = text(form.machine);
-  const hasOperator = text(form.hasOperator);
-  if (!machine && !hasOperator) return 'sprayCorrection.fieldRequired';
+ * written back. With no difference only the reason goes: the backend then repairs a CUE record that lags. */
+export function correctionBody(form: CorrectionForm, reason: string, stored: CorrectionForm): CorrectionBody | string {
   if (!reason.trim()) return 'sprayCorrection.reasonRequired';
   const body: CorrectionBody = { reason: reason.trim() };
-  const machineChanged = machine !== '' && machine !== text(stored.machine);
-  const operatorChanged = hasOperator !== '' && hasOperator !== text(stored.hasOperator);
-  const unchanged = !machineChanged && !operatorChanged;
-  if (machine && (machineChanged || unchanged)) body.machine = machine;
-  if (hasOperator && (operatorChanged || unchanged)) body.hasOperator = hasOperator;
+  for (const k of FIELDS) {
+    const value = form[k].trim();
+    if (value && value !== stored[k].trim()) body[k] = value;
+  }
+  for (const [a, b] of PAIRS) {
+    if (body[a] === undefined && body[b] === undefined) continue;
+    const [first, second] = [form[a].trim(), form[b].trim()];
+    if (!first || !second) return 'sprayCorrection.error.fields_go_together';
+    body[a] = first;
+    body[b] = second;
+  }
   return body;
+}
+
+/** The enclosures confirmed in the CUE record stay as they were, and may no longer fit. */
+export function enclosuresMayNotFit(form: CorrectionForm, stored: CorrectionForm): boolean {
+  return (['treatedAreaHa', 'date', 'crop_id'] as const).some((k) => form[k].trim() !== '' && form[k].trim() !== stored[k].trim());
 }
 
 /** error: nothing was saved. warning: saved, but the CUE record did not follow or no longer holds. */
@@ -49,8 +109,11 @@ export interface CorrectionOutcome {
   keys: string[];
 }
 
-const ERRORS = ['invalid_operator', 'applicator_needs_master', 'not_a_completed_spraying', 'record_withdrawn',
-  'record_in_submission', 'cue_unavailable', 'legacy_record_link', 'applicator_not_in_master', 'record_mismatch'];
+export const ERRORS = ['invalid_operator', 'applicator_needs_master', 'not_a_completed_spraying', 'record_withdrawn',
+  'record_in_submission', 'cue_unavailable', 'legacy_record_link', 'applicator_not_in_master', 'record_mismatch',
+  'fields_go_together', 'invalid_number', 'invalid_text', 'invalid_unit', 'invalid_date', 'future_date', 'invalid_start_time',
+  'parcel_timezone_missing', 'parcel_timezone_invalid', 'crop_not_standing', 'no_crop_that_day', 'crop_data_unavailable',
+  'invalid_phenological_stage', 'invalid_reason'];
 const VERDICTS = ['valido', 'no_valido', 'no_validado'];
 
 /** What to tell the user about the answer of a correction. */
