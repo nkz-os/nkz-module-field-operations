@@ -278,7 +278,12 @@ def ops(monkeypatch):
 
 
 def _done(state):
-    return state["complete"].call_args.kwargs
+    """What the completion wrote, without the log entry every one adds."""
+    kw = dict(state["complete"].call_args.kwargs)
+    raw = dict(kw.get("raw_attrs") or {})
+    [entry] = raw.pop("modificationLog")["value"]
+    assert (entry["field"], entry["new"]) == ("status", "completed")
+    return {**kw, "raw_attrs": raw or None}
 
 
 def test_complete_with_start_time_writes_the_local_start_and_the_mark(ops):

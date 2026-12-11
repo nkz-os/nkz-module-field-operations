@@ -1,10 +1,12 @@
 """Bridge to nkz-module-cue for SIEX product validation and registration."""
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 import httpx
+from nkz_platform_sdk.installations import InstalledTenantsUnavailable, installed_tenants
 
 from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET
 from ..orion_ops import get_entity
@@ -115,14 +117,16 @@ async def get_product_detail(
 
 @router.post("/operations/{operation_id}/registrar-siex")
 async def register_in_siex(operation_id: str, request: Request):
-    """Manual trigger to register a completed operation in CUE/SIEX. Phase 1 only."""
+    """Register a completed operation in CUE by hand: an adviser or administrator any of them, anyone else
+    the spraying they completed (the registration that followed its completion failed)."""
     tenant_id = _get_tenant(request)
-    from .operations import _resolve_actor
-    if _resolve_actor(_get_roles(request)) not in ("field_manager", "tenant_admin"):
-        raise HTTPException(403, "Only field_manager or tenant_admin can register in SIEX")
+    from .operations import _get_user_id, _resolve_actor
+    manager = _resolve_actor(_get_roles(request)) in ("field_manager", "tenant_admin")
 
     from ..orion_ops import get_entity, update_entity_attrs
     entity = get_entity(tenant_id, operation_id)
+    if not manager and not _completed_spraying_by(entity, _get_user_id(request)):
+        raise HTTPException(403, "Only field_manager, tenant_admin or who completed a spraying can register it")
     if not entity:
         raise HTTPException(404, f"Operation not found: {operation_id}")
 
@@ -145,13 +149,93 @@ async def register_in_siex(operation_id: str, request: Request):
             link: {"type": "Relationship", "object": siex_id}
         })
 
-    return {"siex_id": siex_id, "operation_id": operation_id}
+    return {"siex_id": siex_id, "operation_id": operation_id, "faltan": resp.json().get("faltan") or []}
+
+
+# Module id of CUE in the marketplace: a tenant without it keeps no register.
+_CUE_MODULE = "cue"
+# The user is waiting for the completion to be saved: past these the registration is left unconfirmed.
+_INSTALLED_TIMEOUT_S = 3.0
+_REGISTER_TIMEOUT_S = 8.0
+
+
+async def register_completed(tenant_id: str, operation_id: Optional[str]) -> Optional[dict]:
+    """Register in CUE a spraying just completed, whoever completed it (owner decision 2026-12-11).
+
+    Never raises: the operation is already saved. None when there is nothing to register (not a
+    completed spraying, or CUE is not installed); otherwise ``status``:
+
+    * ``registered`` (``faltan``: what the legal copy lacks);
+    * ``not_registered`` + ``reason``;
+    * ``not_confirmed``: CUE did not answer in time or failed, the record may exist. Registering again
+      is safe: CUE keeps one record per operation.
+    """
+    if not operation_id:
+        return None
+    try:
+        try:
+            installs = await installed_tenants(_CUE_MODULE, timeout=_INSTALLED_TIMEOUT_S)
+        except InstalledTenantsUnavailable as exc:
+            logger.warning("registration: installed tenants unavailable tenant=%s operation=%s: %s",
+                           tenant_id, operation_id, exc)
+            return {"status": "not_registered", "reason": "unavailable"}
+        if tenant_id not in installs.enabled:
+            return None
+        outcome = await asyncio.wait_for(_register_spraying(tenant_id, operation_id), _REGISTER_TIMEOUT_S)
+    except Exception as exc:  # noqa: BLE001 — the operation is saved; the register shows whether it was recorded
+        logger.warning("registration not confirmed tenant=%s operation=%s: %s: %s",
+                       tenant_id, operation_id, type(exc).__name__, exc)
+        return {"status": "not_confirmed"}
+    if outcome:
+        logger.info("registration tenant=%s operation=%s: %s", tenant_id, operation_id, outcome)
+    return outcome
+
+
+def _completed_spraying_by(entity: Optional[dict], user_id: str) -> bool:
+    """A completed spraying this user recorded (``operator``) or completed (its modification log)."""
+    from .operations import _prop_val
+    if not entity or _prop_val(entity.get("operationType")) != "spraying" \
+            or _prop_val(entity.get("status")) != "completed":
+        return False
+    if _prop_val(entity.get("operator")) == user_id:
+        return True
+    log = _prop_val(entity.get("modificationLog"))
+    entries = log if isinstance(log, list) else [log]  # the broker answers a one-entry list as the entry
+    return any(isinstance(e, dict) and e.get("field") == "status" and e.get("new") == "completed"
+               and e.get("by") == user_id for e in entries)
+
+
+async def _register_spraying(tenant_id: str, operation_id: str) -> Optional[dict]:
+    from ..orion_ops import get_entity, update_entity_attrs
+    entity = await asyncio.to_thread(get_entity, tenant_id, operation_id)
+    if not entity or entity.get("operationType", {}).get("value") != "spraying" \
+            or entity.get("status", {}).get("value") != "completed":
+        return None
+    resp = await _post_record(tenant_id, entity, get_entity, replace=False)
+    if resp.status_code in _CUE_REFUSALS:
+        error = _cue_error(resp)
+        reason = error.get("error") if isinstance(error, dict) else None
+        return {"status": "not_registered", "reason": reason or "refused"}
+    if resp.status_code in (401, 403):
+        return {"status": "not_registered", "reason": "unavailable"}
+    if resp.status_code not in (200, 201):
+        raise RuntimeError(f"CUE answered {resp.status_code}")
+    answer = resp.json()
+    link = _record_link(answer.get("id", ""))
+    if link:
+        try:
+            await asyncio.to_thread(update_entity_attrs, tenant_id, operation_id,
+                                    {link: {"type": "Relationship", "object": answer["id"]}})
+        except Exception as exc:  # noqa: BLE001 — the record stands; registering again writes the link
+            logger.warning("registration: link not written tenant=%s operation=%s: %s", tenant_id, operation_id, exc)
+    return {"status": "registered", "faltan": answer.get("faltan") or []}
 
 
 async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: bool):
     """POST the record of one completed spraying or fertilization to CUE; ``replace`` rebuilds an existing one."""
     op_type = entity.get("operationType", {}).get("value", "")
-    payload = _build_siex_payload(entity, _parcel_zone_for(tenant_id, entity, get_entity))
+    zone = await asyncio.to_thread(_parcel_zone_for, tenant_id, entity, get_entity)  # reads the broker
+    payload = _build_siex_payload(entity, zone)
     if replace:
         payload["reemplazar"] = True
     endpoint = f"{_CUE}/tratamientos" if op_type == "spraying" else f"{_CUE}/fertilizaciones"

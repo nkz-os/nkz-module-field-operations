@@ -20,6 +20,8 @@ import {
 import { buildCompleteBody, dateErrorKey, localDay } from '../lib/completeBody';
 import { canCorrectSensorOperation, SENSOR_OPERATION_MANAGER_ROLES } from '../lib/sensorOperation';
 import { siexRefusalKey, siexRegisterUrl } from '../lib/siexRefusal';
+import { registrationOf, type RegistrationOutcome } from '../lib/registration';
+import RegistrationResult from './RegistrationResult';
 import { fetchOperation } from '../lib/operationRead';
 import { SPRAY_CORRECTION_ROLES } from '../lib/sprayCorrection';
 import { SprayCorrection } from './SprayCorrection';
@@ -509,6 +511,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
   const [showExtrapolate, setShowExtrapolate]   = useState(false);
   const [saving, setSaving]                     = useState(false);
   const [siexSaving, setSiexSaving]             = useState(false);
+  const [registration, setRegistration]         = useState<RegistrationOutcome | null>(null);
   const [actionError, setActionError]           = useState<string | null>(null);
   const today                                   = localDay();
   const [completedOn, setCompletedOn]           = useState<string>(today);
@@ -628,8 +631,10 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
           typeof detail === 'string' ? detail : (detail?.detail ?? `HTTP ${resp.status}`),
         );
       }
+      const outcome = opType === 'spraying' ? registrationOf(await resp.json().catch(() => null)) : null;
       onSaved();
-      onClose();
+      if (outcome) setRegistration(outcome);  // the result takes the place of this detail until it is closed
+      else onClose();
     } catch (e) {
       setActionError(String(e));
     } finally {
@@ -744,6 +749,10 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
     } finally {
       setSiexSaving(false);
     }
+  }
+
+  if (registration) {
+    return <RegistrationResult operationId={operation.id} outcome={registration} onClose={() => { onSaved(); onClose(); }} />;
   }
 
   return (
@@ -1013,7 +1022,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
                     disabled={siexSaving}
                     className="w-full text-sm bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold py-2 rounded-lg transition-colors"
                   >
-                    {siexSaving ? t('saving') : `📋 ${t('siex.register')}`}
+                    {siexSaving ? t('saving') : `📋 ${t(opType === 'spraying' ? 'siex.registerCue' : 'siex.register')}`}
                   </button>
                 </div>
               )}

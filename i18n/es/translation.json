@@ -167,11 +167,24 @@
     "possibleDuplicate": "Posible duplicado de un riego registrado manualmente"
   },
 
+  "registration": {
+    "registered": "Guardado y registrado en el CUE",
+    "incomplete": "Faltan datos legales: complétalos en CUE > Registro.",
+    "notRegistered": "Guardado, pero sin registrar en el CUE",
+    "notConfirmed": "Guardado, pero el registro en el CUE no está confirmado",
+    "notConfirmedHint": "Puede haberse registrado: compruébalo en CUE > Registro o reinténtalo.",
+    "retry": "Reintentar",
+    "reason": {
+      "needs_adviser": "Lo registra un asesor técnico o un administrador, en CUE > Registro.",
+      "unavailable": "El CUE no está disponible ahora mismo."
+    }
+  },
   "siex": {
     "register": "Registrar en SIEX",
+    "registerCue": "Registrar en el CUE",
     "refused": {
       "treatment_not_valid": "El tratamiento no cumple las condiciones legales del producto (autorización, cultivo, plaga, dosis o plazo de seguridad).",
-      "record_withdrawn": "Este registro SIEX se dio de baja; restáuralo desde el cuaderno CUE.",
+      "record_withdrawn": "Este registro se dio de baja; se restaura en CUE > Registro.",
       "record_in_submission": "El registro ya está en un envío a la administración y no se puede cambiar.",
       "operation_not_completed": "Solo se pueden registrar operaciones completadas.",
       "operation_type_mismatch": "Este tipo de operación no se registra en SIEX.",
@@ -180,8 +193,8 @@
       "operation_date_missing": "La operación no tiene fecha.",
       "parcel_not_found": "No se encuentra la parcela de la operación.",
       "aplicador_not_found": "El aplicador no existe o no está activo.",
-      "generic": "No se pudo registrar en SIEX. Inténtalo de nuevo más tarde.",
-      "forbidden": "Solo un responsable de campo o un administrador puede registrar en SIEX."
+      "generic": "No se pudo registrar en el CUE. Inténtalo de nuevo más tarde.",
+      "forbidden": "Solo quien completó el tratamiento, un asesor técnico o un administrador puede registrarlo en el CUE."
     }
   },
 
