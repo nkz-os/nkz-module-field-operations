@@ -18,6 +18,7 @@ import { registrationOf, type RegistrationOutcome } from '../lib/registration';
 import RegistrationResult from './RegistrationResult';
 import { chosenCrop } from '../lib/sprayingForm';
 import { localToday } from './RecordOperationModal';
+import { SprayAssessmentFields } from './SprayAssessmentFields';
 import { SprayApplicationFields } from './SprayApplicationFields';
 import { useSprayMasters } from '../hooks/useSprayMasters';
 import type { SprayMasters } from '../lib/sprayMasters';
@@ -119,6 +120,8 @@ export function SprayRecordView(p: SprayRecordViewProps) {
         )}
         <SprayApplicationFields idPrefix="spray-record" form={p.form as unknown as Record<string, unknown>}
           onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} masters={p.masters ?? NO_MASTERS} t={t} />
+        <SprayAssessmentFields idPrefix="spray-record" form={p.form as unknown as Record<string, unknown>}
+          onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} t={t} />
         {missing.length > 0 && <p className="text-xs text-nkz-text-muted">{t('sprayLegal.missing')}</p>}
         {p.error && <p role="alert" className="text-sm text-nkz-danger">{p.error}</p>}
       </div>

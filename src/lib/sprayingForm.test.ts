@@ -144,3 +144,12 @@ describe('prepareSprayingBody: equipment and applicator', () => {
     expect(sprayErrorKey('applicator_needs_master')).toBe('sprayLegal.error.applicator_needs_master');
   });
 });
+
+describe('efficacy and remarks of a completion', () => {
+  it('go trimmed, and not at all when empty', () => {
+    const one = prepareSprayingBody({ efficacy: 'good', notes: ' n ' }, null);
+    expect(one.ok && one.body).toMatchObject({ efficacy: 'good', notes: 'n' });
+    const none = prepareSprayingBody({ efficacy: '', notes: ' ' }, null);
+    expect(none.ok && Object.keys(none.body)).toEqual([]);
+  });
+});

@@ -56,6 +56,8 @@ export interface SprayingSummary {
   equipment: string | null;
   /** Applicator reference (`hasOperator`); its name comes from the CUE master. */
   operatorRef: string | null;
+  efficacy: string | null;
+  notes: string | null;
 }
 
 export function sprayingSummary(op: Entity, timeZone?: string): SprayingSummary {
@@ -76,5 +78,7 @@ export function sprayingSummary(op: Entity, timeZone?: string): SprayingSummary 
     cropId: text(attr(op, 'hasAgriCrop')),
     equipment: storedMachine(attr(op, 'machine')) || null,
     operatorRef: storedOperator(attr(op, 'hasOperator')) || null,
+    efficacy: text(attr(op, 'efficacy')),
+    notes: text(attr(op, 'notes')),
   };
 }

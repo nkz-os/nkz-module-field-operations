@@ -23,7 +23,7 @@ from ..orion_ops import (
 from ..services.pesticide_validation import validate_spraying_product
 from ..fertilizer_composition import CompositionError, normalize_composition
 from ..services.record import CropNotStanding, treated_crop
-from ..services.record_types import RecordError, operator_ref, phenological_stage, spray_equipment, spray_unit
+from ..services.record_types import RecordError, operator_ref, phenological_stage, spray_assessment, spray_equipment, spray_unit
 from ..services.spray_time import (
     TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, parcel_zone, parse_start_time, start_instants, strip_terms,
 )
@@ -116,6 +116,12 @@ def _spray_fields(body: dict, tenant_id: str):
         raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
     strip_terms(body, ("phenologicalStage",))  # every spelling: only the checked code is written
     body.update(stage)
+    try:
+        assessment = spray_assessment(body)
+    except RecordError as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
+    strip_terms(body, ("efficacy", "notes"))
+    body.update(assessment)
     try:
         if not _empty_value(body.pop("applicatorRopo", None)):
             raise RecordError("applicator_needs_master",

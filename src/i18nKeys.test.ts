@@ -1,3 +1,4 @@
+import { EFFICACY_VALUES } from './lib/sprayAssessment';
 import { ERRORS } from './lib/sprayCorrection';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@nekazari/sdk', () => ({ i18n: null }));
@@ -59,7 +60,7 @@ describe('spraying record strings', () => {
 
 describe('spraying summary strings', () => {
   const en = keys((resources.en as Record<string, unknown>).spraySummary).sort();
-  it('en has the spraying summary keys', () => expect(en.length).toBe(11));
+  it('en has the spraying summary keys', () => expect(en.length).toBe(13));
   for (const lang of ['es']) {
     it(`${lang} has every spraying summary key of en`, () => {
       const res = (resources as Record<string, unknown>)[lang] as Record<string, unknown>;
@@ -81,7 +82,7 @@ describe('planned operation strings', () => {
 
 describe('spraying correction strings', () => {
   const en = keys((resources.en as Record<string, unknown>).sprayCorrection).sort();
-  it('en has the correction keys', () => expect(en.length).toBe(42));
+  it('en has the correction keys', () => expect(en.length).toBe(44));
   for (const lang of ['es']) {
     it(`${lang} has every correction key of en`, () => {
       const res = (resources as Record<string, unknown>)[lang] as Record<string, unknown>;
@@ -95,6 +96,16 @@ describe('spraying correction strings', () => {
       'error.record_withdrawn', 'error.record_in_submission', 'error.cue_unavailable', 'error.legacy_record_link',
       'error.applicator_not_in_master', 'error.record_mismatch', 'error.notLoaded', 'error.generic'];
     for (const k of outcomes) expect(en).toContain(k);
+  });
+});
+
+describe('spraying assessment strings', () => {
+  const { en, es } = resources as Record<string, any>;
+  it('es has every key of en', () => expect(keys(es.sprayAssess).sort()).toEqual(keys(en.sprayAssess).sort()));
+  it('every grade and outcome has a string', () => {
+    for (const k of [...EFFICACY_VALUES.map((v) => `value.${v}`), ...['reregistered', 'notRegistered', 'nothingToDo', 'retry', 'cueRefused'].map((v) => `done.${v}`)]) {
+      expect(keys(en.sprayAssess)).toContain(k);
+    }
   });
 });
 

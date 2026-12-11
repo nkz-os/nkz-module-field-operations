@@ -111,6 +111,21 @@ def _notes(body: dict, required: bool = False) -> dict:
     return {"notes": raw.strip()}
 
 
+# Result of a spraying (RD 1311/2012 annex III I.B.j), as NKZ grades it: no official scale exists for the register.
+EFFICACY_VALUES = ("good", "fair", "poor")
+
+
+def spray_assessment(body: dict) -> dict:
+    """``efficacy`` and ``notes`` of a spraying, the given ones; RecordError when not usable."""
+    out = _notes(body)
+    raw = body.get("efficacy")
+    if not _empty(raw):
+        if raw not in EFFICACY_VALUES:
+            raise RecordError("invalid_efficacy", f"efficacy must be one of: {', '.join(EFFICACY_VALUES)}")
+        out["efficacy"] = raw
+    return out
+
+
 def _fertilization(body: dict) -> dict:
     _require(body, "fertilizerType", "rate")
     attrs = {"fertilizerType": _text("fertilizerType", body["fertilizerType"])}
@@ -209,7 +224,7 @@ def _spraying(body: dict) -> dict:
     if ref:
         attrs["operator_ref"] = ref  # orion_ops writes it as the hasOperator Relationship
     for opt_text in (
-        "productRegistryRef", "advisorRopo", "gipJustification", "batchNumber", "efficacy",
+        "productRegistryRef", "advisorRopo", "gipJustification", "batchNumber",
     ):
         val = _text(opt_text, body.get(opt_text), required=False)
         if val:
@@ -217,6 +232,7 @@ def _spraying(body: dict) -> dict:
     for opt_num in ("treatedAreaHa", "sprayVolumeLHa"):
         if not _empty(body.get(opt_num)):
             attrs[opt_num] = _round(_number(opt_num, body[opt_num]))
+    attrs.update(spray_assessment(body))
     return attrs
 
 

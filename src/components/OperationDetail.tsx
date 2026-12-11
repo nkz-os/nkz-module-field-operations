@@ -25,6 +25,9 @@ import RegistrationResult from './RegistrationResult';
 import { fetchOperation } from '../lib/operationRead';
 import { SPRAY_CORRECTION_ROLES } from '../lib/sprayCorrection';
 import { SprayCorrection } from './SprayCorrection';
+import { SprayAssessment } from './SprayAssessment';
+import { SprayAssessmentFields } from './SprayAssessmentFields';
+import { efficacyText } from '../lib/sprayAssessment';
 import {
   chosenCrop, prepareSprayingBody, proposedStartTime, sprayErrorKey, sprayingMissing,
   type SprayRequired, type StandingCrops,
@@ -150,6 +153,7 @@ export function SprayingSummaryView({ operation, standing, t }: {
     ['spraySummary.treatedArea', s.treatedAreaHa], ['spraySummary.target', s.target], ['spraySummary.crop', cropText],
     ['spraySummary.startTime', s.startTime], ['spraySummary.bbch', s.bbch],
     ['spraySummary.equipment', s.equipment], ['spraySummary.applicator', applicatorText],
+    ['spraySummary.efficacy', efficacyText(s.efficacy, t)], ['spraySummary.notes', s.notes],
   ];
   return (
     <dl id="spraying-summary" className="mt-4 space-y-2">
@@ -266,6 +270,7 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
       />
       <SprayLegalFields operationType="spraying" form={form} onChange={onChange} t={t} standing={standing} missing={missing} />
       <SprayApplicationFields idPrefix="spray-complete" form={form} onChange={onChange} masters={masters} t={t} />
+      <SprayAssessmentFields idPrefix="spray-complete" form={form} onChange={onChange} t={t} />
     </div>
   );
 }
@@ -569,6 +574,12 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
   }, [sprayEditable, standing.data, completedOn]);  // eslint-disable-line react-hooks/exhaustive-deps
   const grade      = opType === 'fertilization' ? formatGrade(operation) : null;
   const nForm      = opType === 'fertilization' ? nitrogenFormOf(operation) : null;
+
+  async function rereadOperation(): Promise<Record<string, unknown>> {
+    const held = await fetchOperation(API_BASE, operation.id);
+    setReread(held);
+    return held as unknown as Record<string, unknown>;
+  }
 
   async function handleStart() {
     setStarting(true);
@@ -889,14 +900,14 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
                     {t(status === 'planned' ? 'planned.hint' : 'form.readOnly')}
                   </p>
                   {sprayShown && <SprayingSummaryView operation={operation} standing={shownCrops} t={t} />}
+                  {sprayShown && (
+                    <SprayAssessment key={`assess-${operation.id}`} operationId={operation.id}
+                      apiBase={API_BASE} t={t} onSaved={onSaved} reload={rereadOperation} />
+                  )}
                   {sprayShown && auth.hasAnyRole(SPRAY_CORRECTION_ROLES) && (
                     <SprayCorrection key={operation.id} operationId={operation.id}
                       apiBase={API_BASE} t={t} onSaved={onSaved}
-                      reload={async () => {
-                        const held = await fetchOperation(API_BASE, operation.id);
-                        setReread(held);
-                        return held as unknown as Record<string, unknown>;
-                      }} />
+                      reload={rereadOperation} />
                   )}
                   {(grade || nForm) && (
                     <dl className="mt-4 space-y-2">
