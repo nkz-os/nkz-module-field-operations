@@ -292,6 +292,21 @@ def test_complete_with_start_time_writes_the_local_start_and_the_mark(ops):
     assert kw["raw_attrs"] == {"hasAgriCrop": {"type": "Relationship", "object": ACTIVE["id"]}}
 
 
+def test_complete_writes_the_dose_unit_it_is_given_and_invents_none(ops):
+    client = TestClient(app)
+    assert client.post(COMPLETE, headers=OPS_H, json={"productRateUnit": "kg/ha"}).status_code == 200
+    assert _done(ops)["extra_attrs"]["productRateUnit"] == "kg/ha"
+    for empty in ({}, {"productRateUnit": ""}):
+        assert client.post(COMPLETE, headers=OPS_H, json=empty).status_code == 200
+        assert "productRateUnit" not in _done(ops)["extra_attrs"]
+
+
+def test_complete_refuses_an_unknown_dose_unit(ops):
+    r = TestClient(app).post(COMPLETE, headers=OPS_H, json={"productRateUnit": "oz"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_unit"
+    ops["complete"].assert_not_called()
+
+
 def test_complete_with_start_time_and_no_date_uses_today_at_the_parcel(ops, monkeypatch):
     seen = []
     monkeypatch.setattr("app.api.operations._today", lambda parcel: seen.append(parcel) or date(2026, 11, 10))

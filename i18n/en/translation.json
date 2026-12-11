@@ -99,7 +99,8 @@
       "mixed": "Mixed"
     },
     "productName": "Product name",
-    "productRate": "Rate (kg/Ha)",
+    "productRate": "Dose",
+    "productRateUnit": "Dose unit",
     "productRegistryRef": "Registry ref. (ROPO)",
     "target": "Pest or agent",
     "applicationMethod": "Application method",
@@ -238,7 +239,7 @@
     "startTime": "Start time (optional)",
     "noTimeZone": "The parcel has no time zone: set it to give a start time, or save without one.",
     "bbch": "BBCH growth stage (0-99, optional)",
-    "missing": "Required for the treatment register: registry number, treated area and crop (*).",
+    "missing": "Required for the treatment register: registry number, dose unit, treated area and crop (*).",
     "equipment": "Application equipment (ROMA no. or other)",
     "inspectionExpired": "inspection expired",
     "applicator": "Applicator (ROPO card)",
@@ -247,6 +248,7 @@
     "noApplicators": "No applicators in CUE: add them in CUE > ROMA/ROPO Masters.",
     "mastersUnavailable": "The CUE equipment and applicators could not be read. Try again later.",
     "error": {
+      "invalid_unit": "Choose the dose unit from the list.",
       "invalid_start_time": "Invalid start time (HH:MM).",
       "parcel_timezone_missing": "The parcel has no time zone: set it or save without a start time.",
       "parcel_timezone_invalid": "The parcel time zone is not valid: fix it or save without a start time.",

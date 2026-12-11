@@ -177,7 +177,7 @@ const en = {
     startTime: 'Start time (optional)',
     noTimeZone: 'The parcel has no time zone: set it to give a start time, or save without one.',
     bbch: 'BBCH growth stage (0-99, optional)',
-    missing: 'Required for the treatment register: registry number, treated area and crop (*).',
+    missing: 'Required for the treatment register: registry number, dose unit, treated area and crop (*).',
     equipment: 'Application equipment (ROMA no. or other)',
     inspectionExpired: 'inspection expired',
     applicator: 'Applicator (ROPO card)',
@@ -186,6 +186,7 @@ const en = {
     noApplicators: 'No applicators in CUE: add them in CUE > ROMA/ROPO Masters.',
     mastersUnavailable: 'The CUE equipment and applicators could not be read. Try again later.',
     error: {
+      invalid_unit: 'Choose the dose unit from the list.',
       invalid_start_time: 'Invalid start time (HH:MM).',
       parcel_timezone_missing: 'The parcel has no time zone: set it or save without a start time.',
       parcel_timezone_invalid: 'The parcel time zone is not valid: fix it or save without a start time.',
@@ -269,7 +270,8 @@ const en = {
       mixed: 'Mixed'
     },
     productName: 'Product name',
-    productRate: 'Rate (kg/Ha)',
+    productRate: 'Dose',
+    productRateUnit: 'Dose unit',
     productRegistryRef: 'Registry # (ROPO)',
     target: 'Pest or agent',
     applicationMethod: 'Application method',
@@ -599,7 +601,7 @@ const es = {
     startTime: 'Hora de inicio (opcional)',
     noTimeZone: 'La parcela no tiene zona horaria: configúrala para poner la hora, o guarda sin hora.',
     bbch: 'Estado fenológico BBCH (0-99, opcional)',
-    missing: 'Obligatorio para el registro de tratamientos: nº de registro, superficie tratada y cultivo (*).',
+    missing: 'Obligatorio para el registro de tratamientos: nº de registro, unidad de la dosis, superficie tratada y cultivo (*).',
     equipment: 'Equipo de aplicación (nº ROMA u otro)',
     inspectionExpired: 'inspección caducada',
     applicator: 'Aplicador (carné ROPO)',
@@ -608,6 +610,7 @@ const es = {
     noApplicators: 'No hay aplicadores en el CUE: añádelos en CUE > Maestros ROMA/ROPO.',
     mastersUnavailable: 'No se pudieron leer los equipos y aplicadores del CUE. Vuelve a intentarlo más tarde.',
     error: {
+      invalid_unit: 'Elige la unidad de la dosis de la lista.',
       invalid_start_time: 'Hora de inicio no válida (HH:MM).',
       parcel_timezone_missing: 'La parcela no tiene zona horaria: configúrala o guarda sin hora de inicio.',
       parcel_timezone_invalid: 'La zona horaria de la parcela no es válida: corrígela o guarda sin hora de inicio.',
@@ -691,7 +694,8 @@ const es = {
       mixed: 'Mixta'
     },
     productName: 'Nombre del producto',
-    productRate: 'Dosis (kg/Ha)',
+    productRate: 'Dosis',
+    productRateUnit: 'Unidad de la dosis',
     productRegistryRef: 'Nº Registro (ROPO)',
     target: 'Plaga o agente',
     applicationMethod: 'Método de aplicación',

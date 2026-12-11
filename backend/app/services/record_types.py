@@ -184,11 +184,18 @@ def operator_ref(raw) -> str | None:
     return raw.strip()
 
 
+def spray_unit(raw) -> str | None:
+    """The dose unit of a spraying, or None when none is given: never a default, the register would state it as a fact."""
+    return None if _empty(raw) else _unit("productRateUnit", raw, SPRAY_UNITS, "")
+
+
 def _spraying(body: dict) -> dict:
     _require(body, "productName", "productRate")
     attrs = {"productName": _text("productName", body["productName"]),
-             "productRate": _round(_number("productRate", body["productRate"])),
-             "productRateUnit": _unit("productRateUnit", body.get("productRateUnit"), SPRAY_UNITS, "L/ha")}
+             "productRate": _round(_number("productRate", body["productRate"]))}
+    unit = spray_unit(body.get("productRateUnit"))
+    if unit:
+        attrs["productRateUnit"] = unit
     target = _text("target", body.get("target"), required=False)
     if target:
         attrs["target"] = target

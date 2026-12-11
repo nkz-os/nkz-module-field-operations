@@ -84,9 +84,9 @@ def test_text_limits():
     assert code("spraying", {"productName": "a\x00b", "productRate": 1}) == "invalid_text"
 
 
-def test_spraying_defaults_and_target():
+def test_spraying_without_a_unit_gets_none():
     a = build_attrs("spraying", {"productName": "Glyfo", "productRate": "1,5", "target": " weeds "})
-    assert a == {"productName": "Glyfo", "productRate": 1.5, "productRateUnit": "L/ha", "target": "weeds"}
+    assert a == {"productName": "Glyfo", "productRate": 1.5, "target": "weeds"}
 
 
 def test_spraying_unit():

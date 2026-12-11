@@ -72,7 +72,7 @@ export function buildSprayRecordBody(
   const body: Record<string, unknown> = {
     operation_type: 'spraying', parcel_id: f.parcelId, date: f.date, client_id: clientId,
     productName: f.productName.trim(), productRate: Number(f.productRate.trim().replace(',', '.')),
-    productRateUnit: f.productRateUnit || 'L/ha',
+    productRateUnit: f.productRateUnit,
   };
   if (f.target.trim()) body.target = f.target.trim();
   for (const [k, v] of Object.entries(prepared.body)) {

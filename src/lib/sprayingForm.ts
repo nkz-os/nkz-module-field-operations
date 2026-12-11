@@ -15,7 +15,7 @@ export interface StandingCrops {
 }
 
 /** Fields the web form requires before completing a spraying (the API itself accepts them missing). */
-export type SprayRequired = 'productRegistryRef' | 'treatedAreaHa' | 'crop_id';
+export type SprayRequired = 'productRegistryRef' | 'productRateUnit' | 'treatedAreaHa' | 'crop_id';
 
 function text(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim() : raw == null ? '' : String(raw).trim();
@@ -38,10 +38,16 @@ export function chosenCrop(form: Record<string, unknown>, standing: StandingCrop
   return standing.crops.length === 1 ? standing.crops[0].crop_id : '';
 }
 
-/** Required fields still missing; the crop is required only when some crop stands that day. */
-export function sprayingMissing(form: Record<string, unknown>, standing: StandingCrops | null): SprayRequired[] {
+/** Required fields still missing; the crop is required only when some crop stands that day, and the dose unit
+ *  when neither the form nor the stored operation gives it. */
+export function sprayingMissing(
+  form: Record<string, unknown>,
+  standing: StandingCrops | null,
+  stored?: { productRateUnit?: string },
+): SprayRequired[] {
   const missing: SprayRequired[] = [];
   if (!text(form.productRegistryRef)) missing.push('productRegistryRef');
+  if (!text(form.productRateUnit) && !text(stored?.productRateUnit)) missing.push('productRateUnit');
   const area = num(form.treatedAreaHa);
   if (area === undefined || area <= 0) missing.push('treatedAreaHa');
   if (standing && standing.crops.length > 0 && !chosenCrop(form, standing)) missing.push('crop_id');
@@ -62,6 +68,7 @@ export function prepareSprayingBody(
 ): { ok: true; body: Record<string, unknown> } | { ok: false; errorKey: string } {
   const body: Record<string, unknown> = { ...form };
   for (const k of ['startTime', 'phenologicalStage', 'treatedAreaHa', 'crop_id', 'target', 'machine', 'hasOperator']) delete body[k];
+  if (!text(form.productRateUnit)) delete body.productRateUnit;  // the stored unit, if any, stays
   const area = num(form.treatedAreaHa);
   if (area !== undefined) body.treatedAreaHa = area;
   const target = text(form.target);
@@ -117,7 +124,7 @@ export function proposedStartTime(op: Operation, timeZone: string | null, day: s
 
 const KNOWN = new Set([
   'invalid_start_time', 'parcel_timezone_missing', 'parcel_timezone_invalid', 'crop_not_standing',
-  'invalid_phenological_stage', 'crop_data_unavailable', 'invalid_operator', 'applicator_needs_master',
+  'invalid_phenological_stage', 'crop_data_unavailable', 'invalid_operator', 'applicator_needs_master', 'invalid_unit',
 ]);
 
 /** i18n key for a spraying legal-field error code from the API, or null for any other. */

@@ -22,7 +22,7 @@ from ..orion_ops import (
 from ..services.pesticide_validation import validate_spraying_product
 from ..fertilizer_composition import CompositionError, normalize_composition
 from ..services.record import CropNotStanding, treated_crop
-from ..services.record_types import RecordError, operator_ref, phenological_stage, spray_equipment
+from ..services.record_types import RecordError, operator_ref, phenological_stage, spray_equipment, spray_unit
 from ..services.spray_time import (
     TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, parcel_zone, parse_start_time, start_instants, strip_terms,
 )
@@ -121,11 +121,14 @@ def _spray_fields(body: dict, tenant_id: str):
                               "applicatorRopo is replaced by hasOperator (CUE applicator master)")
         machine = spray_equipment(body.pop("machine", None)) or spray_equipment(body.pop("equipmentRoma", None))
         ref = operator_ref(body.pop("hasOperator", None))
+        unit = spray_unit(body.pop("productRateUnit", None))
     except RecordError as exc:
         raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
     body.pop("equipmentRoma", None)  # legacy name: only machine is written
     if machine:
         body["machine"] = machine
+    if unit:
+        body["productRateUnit"] = unit
     return start, chosen, ref
 
 
