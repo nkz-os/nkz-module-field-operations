@@ -7,7 +7,7 @@ import { storedMachine, storedOperator } from './sprayMasters';
 const NKZ_IRI = 'https://nkz-os.org/ns/';
 
 /** The value of an attribute under its short name, its nkz: name or its full IRI (terms outside the @context). */
-function attr(op: Entity, name: string): unknown {
+export function attr(op: Entity, name: string): unknown {
   for (const key of [name, `nkz:${name}`, `${NKZ_IRI}${name}`]) {
     const raw = op[key];
     if (raw === undefined || raw === null) continue;
@@ -21,7 +21,7 @@ function attr(op: Entity, name: string): unknown {
   return undefined;
 }
 
-function text(raw: unknown): string | null {
+export function text(raw: unknown): string | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw === 'object') {
     const v = (raw as { '@value'?: unknown })['@value'];

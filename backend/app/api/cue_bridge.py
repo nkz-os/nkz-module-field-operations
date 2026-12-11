@@ -1,17 +1,22 @@
 """Bridge to nkz-module-cue for SIEX product validation and registration."""
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 import httpx
+from nkz_platform_sdk import OrionClient
+from nkz_platform_sdk.crop_timeline import load_crop_data, local_today, normalize_parcel_urn
 from nkz_platform_sdk.installations import InstalledTenantsUnavailable, installed_tenants
 
+from .. import config
 from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET
 from ..orion_ops import get_entity
+from ..services import spray_correction
 from ..services.cue_client import list_products
 from ..services.pesticide_validation import crop_identity
+from ..services.record import standing_cycles
 from ..services.record_types import RecordError, operator_ref, spray_equipment
 from ..services.spray_time import SprayTimeError, is_user_time, operation_day, parcel_zone
 
@@ -231,13 +236,16 @@ async def _register_spraying(tenant_id: str, operation_id: str) -> Optional[dict
     return {"status": "registered", "faltan": answer.get("faltan") or []}
 
 
-async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: bool):
+async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: bool,
+                       reason: str = "", user: str = ""):
     """POST the record of one completed spraying or fertilization to CUE; ``replace`` rebuilds an existing one."""
     op_type = entity.get("operationType", {}).get("value", "")
     zone = await asyncio.to_thread(_parcel_zone_for, tenant_id, entity, get_entity)  # reads the broker
     payload = _build_siex_payload(entity, zone)
     if replace:
         payload["reemplazar"] = True
+        if reason:  # kept by CUE on the version this one replaces
+            payload["motivo"], payload["usuario"] = reason, user
     endpoint = f"{_CUE}/tratamientos" if op_type == "spraying" else f"{_CUE}/fertilizaciones"
     async with httpx.AsyncClient(timeout=10) as client:
         return await client.post(endpoint, json=payload, headers=_cue_headers(tenant_id))
@@ -245,15 +253,15 @@ async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: boo
 
 @router.post("/operations/{operation_id}/spray-correction")
 async def correct_spraying_register_fields(operation_id: str, request: Request, body: dict):
-    """Correct the applicator and/or the equipment of a completed spraying, then rebuild its CUE record.
+    """Correct a completed spraying, then rebuild its CUE record.
 
-    Only these two legal-register fields, and only to set or replace them (no removal): a completed
-    spraying is otherwise read-only. Before writing anything, CUE is asked for the record (linked, or
+    Product, dose, pest, treated area, day, start time, growth stage, crop, applicator and equipment; only to
+    set or replace them (no removal), and never the parcel. Before writing anything, CUE is asked for the record (linked, or
     the one it would keep for this operation) and whether the applicator is in its master: an applicator
     it does not know, a record withdrawn, held by a submission or of another operation, a legacy link,
-    an unreachable CUE or an incomplete answer are refused, nothing written. A call that changes nothing
-    and finds the record already holding what a rebuild would give writes nothing; when the record lags
-    (a previous rebuild failed), calling again rebuilds it.
+    an unreachable CUE or an incomplete answer are refused, nothing written. An operation with a
+    record always asks CUE for the rebuild, so calling again repairs one that failed; CUE keeps the version
+    when nothing changes.
 
     Known limits: a submission signed between the read and the rebuild leaves the correction on the
     operation and CUE refusing the rebuild (cue_status 409; CUE re-checks under lock, the legal copy
@@ -267,16 +275,18 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
     reason = body.get("reason")
     if not isinstance(reason, str) or not reason.strip():
         raise HTTPException(400, "reason is required")
+    reason = reason.strip()
+    if len(reason) > spray_correction.REASON_MAX:
+        raise HTTPException(422, {"code": "invalid_reason", "detail": "the reason is too long"})
     try:
+        wanted = spray_correction.parse(body)
         if not _empty(body.get("applicatorRopo")):
             raise RecordError("applicator_needs_master",
                               "applicatorRopo is replaced by hasOperator (CUE applicator master)")
         machine = spray_equipment(body.get("machine"))
         ref = operator_ref(body.get("hasOperator"))
-    except RecordError as exc:
+    except (RecordError, SprayTimeError) as exc:
         raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
-    if not machine and not ref:
-        raise HTTPException(400, "machine or hasOperator is required")
 
     from ..orion_ops import get_entity, update_entity_attrs
     entity = get_entity(tenant_id, operation_id)
@@ -289,12 +299,12 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
 
     stored_machine = _stored_machine(entity)
     stored_ref = _relationship_object(entity.get("hasOperator"))
-    changes = {}
+    fields = await _field_changes(tenant_id, entity, wanted)
+    changes = dict(fields.log)
     if machine and machine[0]["idmachine"] != stored_machine:
         changes["machine"] = (stored_machine or None, machine[0]["idmachine"])
     if ref and ref != stored_ref:
         changes["hasOperator"] = (stored_ref or None, ref)
-    after_machine = changes["machine"][1] if "machine" in changes else stored_machine
     after_ref = changes["hasOperator"][1] if "hasOperator" in changes else stored_ref
 
     if not _relationship_object(entity.get("workRecord")) and _relationship_object(entity.get("siexRecordRef")):
@@ -322,14 +332,7 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
             raise HTTPException(409, {"code": "record_in_submission", "estado_envio": state["bloqueo_envio"],
                                       "detail": "A submission to the administration holds the CUE record"})
 
-    # What CUE will record once rebuilt: the operation's applicator when it names one of the master,
-    # else CUE keeps the one it has; the operation's equipment (machine, else the legacy names).
-    expected_ref = after_ref if ref_valid else (state.get("aplicador_ref") or "")
-    # The record lags the operation when a change is made now or a previous rebuild did not land.
-    rebuild = registered and (bool(changes)
-                              or (state.get("aplicador_ref") or "") != expected_ref
-                              or str(state.get("equipo_roma") or "").strip() != after_machine)
-    if (rebuild and after_ref and not ref_valid and state.get("aplicador_ref")
+    if (registered and after_ref and not ref_valid and state.get("aplicador_ref")
             and after_ref.startswith(f"urn:nkz:cue:{tenant_id}:aplicador:")):
         # The operation names an applicator of this tenant that the master does not have: rebuilding
         # would drop the one the record holds. Nothing is written until a known one is chosen.
@@ -337,7 +340,7 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
                                   "detail": "The operation's applicator is not in this tenant's CUE master"})
     result = {"operation_id": operation_id, "changed": sorted(changes), "registered": registered}
     if changes:
-        update: dict = {}
+        update: dict = dict(fields.update)
         if "machine" in changes:
             update["machine"] = {"type": "Property", "value": machine}
         if "hasOperator" in changes:
@@ -345,7 +348,7 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
         first = sorted(changes)[0]
         entry = {"field": first, "old": changes[first][0], "new": changes[first][1],
                  "by": _get_user_id(request), "at": datetime.now(timezone.utc).isoformat(),
-                 "method": "manual_correction", "reason": reason.strip()}
+                 "method": "manual_correction", "reason": reason}
         if len(changes) > 1:
             entry["fields"] = {k: {"old": old, "new": new} for k, (old, new) in sorted(changes.items())}
         update["modificationLog"] = _log_with(entity, entry)
@@ -354,10 +357,11 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
                     tenant_id, operation_id, sorted(changes))
         entity = {**entity, **update}
 
-    if not rebuild:
+    if not registered:
         return {**result, "reregistered": False}
     try:
-        resp = await _post_record(tenant_id, entity, get_entity, replace=True)
+        resp = await _post_record(tenant_id, entity, get_entity, replace=True,
+                                  reason=reason, user=_get_user_id(request))
     except httpx.HTTPError as exc:
         logger.warning("spray-correction: CUE unreachable for the rebuild tenant=%s operation=%s: %s",
                        tenant_id, operation_id, exc)
@@ -375,10 +379,52 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
         logger.warning("spray-correction: CUE failed the rebuild tenant=%s operation=%s status=%s",
                        tenant_id, operation_id, resp.status_code)
         return {**result, "reregistered": False, "retry": True}
+    if answer.get("sin_cambios") is True and not changes:
+        return {**result, "reregistered": False}
     # The rebuild judges the whole treatment again against today's catalogue: the verdict may change.
     return {**result, "reregistered": True, "siex_id": answer.get("id", ""),
             "validacion_antes": state.get("validacion_estado"),
             "validacion_despues": answer.get("validacion_estado"), "faltan": answer.get("faltan", [])}
+
+
+async def _field_changes(tenant_id: str, entity: dict, wanted) -> spray_correction.Changes:
+    """What ``wanted`` changes on the operation, reading the parcel and its crops only when the day, the start
+    time or the crop is given. Every refusal comes before anything is written."""
+    if not wanted:
+        return spray_correction.Changes()
+    from ..orion_ops import get_entity
+    zone, today, parcel_ref = None, date.max, ""
+    if wanted.day or wanted.start or wanted.crop:
+        parcel_ref = _relationship_object(entity.get("hasAgriParcel") or entity.get("refAgriParcel"))
+        try:
+            parcel = await asyncio.to_thread(get_entity, tenant_id, normalize_parcel_urn(parcel_ref)) if parcel_ref else None
+        except Exception as exc:  # noqa: BLE001 — unreadable: refused below, nothing written
+            logger.warning("spray-correction: parcel unreadable tenant=%s parcel=%s: %s", tenant_id, parcel_ref, exc)
+            parcel = None
+        if not parcel:
+            raise HTTPException(503, {"code": "crop_data_unavailable", "detail": "the parcel could not be read"})
+        today = local_today(parcel)
+        try:
+            zone = parcel_zone(parcel)
+        except SprayTimeError:
+            zone = None  # refused by the rules below only where a start time needs it
+
+    async def standing_on(day: date) -> set:
+        parcel_urn = normalize_parcel_urn(parcel_ref)
+        client = OrionClient(tenant_id, base_url=config.ORION_URL, context_url=config.CONTEXT_URL)
+        try:
+            _, crops, ops = await load_crop_data(client, parcel_urn)
+            return {cycle.crop_id for cycle in standing_cycles(parcel_urn, crops, ops, day, today)}
+        except Exception as exc:  # noqa: BLE001 — a crop is never stored unchecked
+            logger.warning("spray-correction: crop data unavailable tenant=%s parcel=%s: %s", tenant_id, parcel_urn, exc)
+            raise HTTPException(503, {"code": "crop_data_unavailable", "detail": "the crops could not be read"})
+        finally:
+            await client.close()
+
+    try:
+        return await spray_correction.compute(entity, wanted, zone, today, standing_on)
+    except (RecordError, SprayTimeError) as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "detail": exc.detail})
 
 
 # Keys a CUE that knows the correction contract answers for an existing record; any missing = refuse.

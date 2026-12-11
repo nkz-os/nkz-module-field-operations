@@ -113,9 +113,19 @@ describe('OperationDetail: a saved correction stays saved', () => {
     const opened = [value('spray-correction-equipment'), value('spray-correction-applicator')];
     await put('spray-correction-reason', 'retry');
     await click('spray-correction-save');
-    expect(posted[1]).toEqual({ machine: 'ROMA-2', hasOperator: ANA, reason: 'retry' });
+    expect(posted[1]).toEqual({ reason: 'retry' });
     expect(opened).toEqual(['ROMA-2', ANA]);
     expect(held).toEqual({ machine: 'ROMA-2', hasOperator: ANA });
+  });
+
+  it('sends only the field touched, and warns that the confirmed enclosures stay', async () => {
+    await click('spray-correction-open');
+    expect(el('spray-correction-enclosures')).toBeNull();
+    await put('spray-correction-area', '2,5');
+    expect(el('spray-correction-enclosures')!.textContent).toBe('sprayCorrection.enclosuresStay');
+    await put('spray-correction-reason', 'typo');
+    await click('spray-correction-save');
+    expect(posted).toEqual([{ treatedAreaHa: '2,5', reason: 'typo' }]);
   });
 
   it('opens on what the broker holds when somebody else corrected it meanwhile', async () => {

@@ -187,19 +187,21 @@ def test_an_incomplete_record_state_fails_closed():
     assert _posts(calls) == []
 
 
+SAME = (200, {"id": RECORD, "sin_cambios": True})  # CUE finds nothing to rebuild and keeps the version
+
+
 def test_repeats_converge_when_cue_keeps_its_own_applicator():
     # The operation names none; CUE keeps the one its row holds: that is not a lag.
     r, upd, calls = _post({"machine": "ROMA-1", "reason": "x"}, _op(machine="ROMA-1"),
-                          state=(200, _state(aplicador_ref=OLD_REF, equipo_roma="ROMA-1")))
+                          state=(200, _state(aplicador_ref=OLD_REF, equipo_roma="ROMA-1")), post=SAME)
     assert r.json() == {"operation_id": OP, "changed": [], "registered": True, "reregistered": False}
     upd.assert_not_called()
-    assert _posts(calls) == []
 
 
 def test_legacy_equipment_names_count_as_the_stored_equipment():
     entity = _op(equipmentRoma={"type": "Property", "value": "ROMA-L"})
     r, upd, calls = _post({"machine": "ROMA-L", "reason": "x"}, entity,
-                          state=(200, _state(equipo_roma="ROMA-L")))
+                          state=(200, _state(equipo_roma="ROMA-L")), post=SAME)
     assert r.json()["changed"] == [] and r.json()["reregistered"] is False
     upd.assert_not_called()
     r, upd, _ = _post({"machine": "ROMA-2", "reason": "x"}, entity, state=(200, _state(equipo_roma="ROMA-L")))
@@ -223,13 +225,14 @@ def test_a_record_cue_does_not_know_is_no_record():
 
 # --- idempotency -----------------------------------------------------------------------------------
 
-def test_same_values_and_a_matching_record_write_nothing():
+def test_same_values_and_a_matching_record_change_nothing():
     r, upd, calls = _post({"hasOperator": REF, "machine": "ROMA-1", "reason": "x"}, _op(machine="ROMA-1", operator=REF),
-                          state=(200, _state(aplicador_ref=REF, equipo_roma="ROMA-1")))
+                          state=(200, _state(aplicador_ref=REF, equipo_roma="ROMA-1")), post=SAME)
     assert r.status_code == 200
     assert r.json() == {"operation_id": OP, "changed": [], "registered": True, "reregistered": False}
     upd.assert_not_called()
-    assert _posts(calls) == []
+    [post] = _posts(calls)  # CUE decides, under its lock
+    assert (post[2]["motivo"], post[2]["usuario"]) == ("x", "u1")
 
 
 def test_same_values_but_a_lagging_record_rebuild_it_only():
@@ -311,9 +314,15 @@ def test_reason_is_required():
     upd.assert_not_called()
 
 
-def test_one_field_is_required_and_empty_never_removes():
+def test_empty_never_removes():
     r, upd, _ = _post({"machine": " ", "hasOperator": "", "reason": "x"}, _op(machine="ROMA-1", operator=REF))
-    assert r.status_code == 400
+    assert r.status_code == 200 and r.json()["changed"] == []
+    upd.assert_not_called()
+
+
+def test_a_reason_too_long_is_refused():
+    r, upd, calls = _post({"hasOperator": REF, "reason": "x" * 301}, _op())
+    assert r.status_code == 422 and calls == []
     upd.assert_not_called()
 
 
@@ -369,6 +378,5 @@ def test_legacy_equipment_is_read_exactly_as_cue_reads_it():
                             (dict(equipmentRoma={"type": "Property", "value": " "},
                                   equipmentRef={"type": "Property", "value": "ROMA-R"}), " ")):
         r, upd, calls = _post({"hasOperator": REF, "reason": "x"}, _op(operator=REF, **extra),
-                              state=(200, _state(aplicador_ref=REF, equipo_roma=recorded)))
-        assert r.json()["reregistered"] is False, extra
-        assert _posts(calls) == []
+                              state=(200, _state(aplicador_ref=REF, equipo_roma=recorded)), post=SAME)
+        assert r.json()["changed"] == [], extra
