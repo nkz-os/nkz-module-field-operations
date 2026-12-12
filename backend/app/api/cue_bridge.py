@@ -665,7 +665,9 @@ def _build_siex_payload(entity: dict, zone=None) -> dict:
         }
     elif is_seed_use(entity):
         # CUE builds the record of a use from the operation, its sowing and its product.
-        return {"operation_id": operation_urn, "parcela_id": parcela_id, "fecha": fecha}
+        # `usuario`: who recorded the use is its author in the register.
+        return {"operation_id": operation_urn, "parcela_id": parcela_id, "fecha": fecha,
+                **({"usuario": val("operator")} if val("operator") else {})}
     elif op_type == "fertilization":
         return {
             "operation_id": operation_urn,

@@ -32,7 +32,9 @@ from ..config import REQUIRED_FIELDS
 from ..orion_ops import EntityAlreadyExists, create_operation
 from ..services import treated_seed
 from ..services.crop_cycles_writer import reconcile_parcel
-from ..services.record import RECORDABLE, CropNotStanding, current_cycle, match_record, standing_cycles, treated_crop
+from ..services.record import (
+    RECORDABLE, CropNotStanding, current_cycle, match_record, sown_crop, standing_cycles, treated_crop,
+)
 from ..services.record_types import NEW_TYPES, RecordError, STAGE_ATTR, build_attrs, read_phenological_stage
 from ..services.spray_time import (
     TIME_SOURCE_ATTR, USER_TIME, SprayTimeError, is_user_time, operation_day, parcel_zone, parcel_zone_name,
@@ -144,27 +146,32 @@ def _duplicate(entity: dict, body: dict, day: date, op_type: str, tenant_id: str
 
 
 async def _duplicate_sowing(client, stored: dict, body: dict, day: date, op_type: str, tenant_id: str,
-                            user_id: str, products) -> JSONResponse:
+                            user_id: str, products, unknown=()) -> JSONResponse:
     """A repeated sowing request finishes what the first one left: its uses of treated seed (idempotent)."""
     answer = _duplicate(stored, body, day, op_type, tenant_id)
     if op_type != "sowing" or not products:
         return answer
     content = json.loads(answer.body)
-    seed = []
-    if content["operation_type"] == "sowing" and content["parcel_id"] and content["date"]:
-        stamp = f"{content['date']}T12:00:00Z"
-        crop = await _treated_crop(client, tenant_id, content["parcel_id"], date.fromisoformat(content["date"]),
-                                   _today_or(content["date"]), None)
-        uses = await treated_seed.record_uses(
-            client, tenant_id, user_id, sowing_id=stored["id"], parcel_id=content["parcel_id"], stamp=stamp,
-            crop_id=crop, products=products)
-        seed = await treated_seed.register_uses(tenant_id, uses)
+    if content["operation_type"] != "sowing" or not content["parcel_id"] or not content["date"]:
+        _unprocessable("not_a_sowing", "the stored record is not a sowing with a parcel and a day")
+    stamp = f"{content['date']}T12:00:00Z"
+    crop = await stored_sowing_crop(client, content["parcel_id"], stored["id"], date.fromisoformat(content["date"]))
+    uses = await treated_seed.record_uses(
+        client, tenant_id, user_id, sowing_id=stored["id"], parcel_id=content["parcel_id"], stamp=stamp,
+        crop_id=crop, products=products)
+    seed = await treated_seed.register_uses(tenant_id, uses, unknown)
     return JSONResponse(status_code=answer.status_code, content={**content, treated_seed.BODY_KEY: seed})
 
 
-def _today_or(day: str) -> date:
-    """``today`` for the crop resolver of a stored sowing: never before the sowing day."""
-    return max(date.fromisoformat(day), date.today())
+async def stored_sowing_crop(client, parcel_urn: str, sowing_id: str, day: date) -> str | None:
+    """The cycle a stored sowing opened (what the first attempt took from match_record). Unreadable crop data →
+    503: a use is written once and never rewritten, so it is not written with a guess."""
+    try:
+        _, crops, ops = await load_crop_data(client, normalize_parcel_urn(parcel_urn))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("treated seed: crop data unavailable parcel=%s: %s", parcel_urn, exc)
+        raise HTTPException(status_code=503, detail={"code": "crop_data_unavailable"})
+    return sown_crop(parcel_urn, crops, ops, sowing_id, max(day, date.today()))
 
 
 def _common(body: dict, tenant_id: str) -> str | None:
@@ -398,14 +405,16 @@ async def record_operation(request: Request, body: dict):
             _positive(field, body[field])
 
     entity_id = _common(body, tenant_id)
-    seed_products, seed_attrs = (), {}
+    seed_products, seed_attrs, unknown_numbers = (), {}, []
     if op_type == "sowing":
         body = dict(body)
         seed_products, seed_attrs = treated_seed.take(body)
         if seed_products and not entity_id:
             # Without it a retry would write a second sowing instead of finishing the uses of the first.
             _unprocessable("client_id_required", "a sowing with treated seed needs a client_id")
-        await treated_seed.check_numbers(tenant_id, seed_products)
+        if seed_products:
+            treated_seed.use_ids(tenant_id, entity_id, seed_products)  # 422 before anything is written
+        unknown_numbers = await treated_seed.check_numbers(tenant_id, seed_products)
 
     parcel_urn = normalize_parcel_urn(str(body["parcel_id"]))
     client = _orion(tenant_id)
@@ -413,7 +422,8 @@ async def record_operation(request: Request, body: dict):
         if entity_id:
             stored = await _lookup(client, tenant_id, entity_id)
             if stored:
-                return await _duplicate_sowing(client, stored, body, day, op_type, tenant_id, user_id, seed_products)
+                return await _duplicate_sowing(client, stored, body, day, op_type, tenant_id, user_id, seed_products,
+                                               unknown_numbers)
         parcel, crops, ops = await _crop_data(client, parcel_urn)
         match = match_record(parcel_urn, crops, ops, op_type, day, _today(parcel))
         if not match.ok:
@@ -457,7 +467,8 @@ async def record_operation(request: Request, body: dict):
             if not stored:
                 raise HTTPException(status_code=503, detail={"code": "store_unavailable",
                                                              "detail": "entity exists but cannot be read"})
-            return await _duplicate_sowing(client, stored, body, day, op_type, tenant_id, user_id, seed_products)
+            return await _duplicate_sowing(client, stored, body, day, op_type, tenant_id, user_id, seed_products,
+                                               unknown_numbers)
         except (RuntimeError, requests.RequestException) as exc:
             # Nothing was stored; a retry after a lost answer is refused as already_recorded.
             logger.error("record: write failed tenant=%s parcel=%s: %s", tenant_id, parcel_urn, exc)
@@ -471,7 +482,7 @@ async def record_operation(request: Request, body: dict):
             uses = await treated_seed.record_uses(
                 client, tenant_id, user_id, sowing_id=entity["id"], parcel_id=parcel_urn, stamp=stamp,
                 crop_id=match.crop_id, products=seed_products)
-            seed = await treated_seed.register_uses(tenant_id, uses)
+            seed = await treated_seed.register_uses(tenant_id, uses, unknown_numbers)
         if op_type == "sowing":
             await _sown_variety_to_crop(client, tenant_id, crops, match.crop_id, attrs["variety"])
 

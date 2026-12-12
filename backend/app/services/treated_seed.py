@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import quote
@@ -17,7 +18,7 @@ from urllib.parse import quote
 import httpx
 import requests
 from fastapi import HTTPException
-from nkz_platform_sdk.crops import ensure_plant_protection_product, seed_use_key
+from nkz_platform_sdk.crops import ensure_plant_protection_product, plant_protection_key, seed_use_key
 
 from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET, SEED_USE_OPERATION_TYPE
 from ..orion_ops import EntityAlreadyExists, create_operation
@@ -37,6 +38,7 @@ _CATALOGUE_TIMEOUT_S = 8.0
 class SeedProduct:
     name: str
     registry_number: Optional[str]  # None: free text, recorded with a notice in cue
+    key: str = ""  # local key of its AgriProductType (SDK plant_protection_key)
 
 
 def _unprocessable(code: str, detail: str, **extra):
@@ -65,11 +67,13 @@ def parse_products(raw) -> tuple[SeedProduct, ...]:
         if name is None:
             _unprocessable("invalid_treated_seed", "each product needs a name")
         number = _text(item.get("registryNumber"), "registryNumber")
-        product = SeedProduct(name, number)
-        key = (number or "").upper() or name.casefold()
+        try:
+            key = plant_protection_key(name, number)
+        except ValueError:
+            _unprocessable("invalid_treated_seed", "a product name or number needs a letter or a digit")
         if key not in keys:  # the same product twice is one use
             keys.add(key)
-            products.append(product)
+            products.append(SeedProduct(name, number, key))
     return tuple(products)
 
 
@@ -109,11 +113,12 @@ def _catalogue_answer(tenant_id: str, number: str) -> int:
         return client.get(url, headers=headers).status_code
 
 
-async def check_numbers(tenant_id: str, products: tuple[SeedProduct, ...]) -> None:
-    """Every registry number must be in the MAPA catalogue loaded in cue, before anything is written.
+async def check_numbers(tenant_id: str, products: tuple[SeedProduct, ...]) -> list[str]:
+    """The registry numbers not in the open version of the MAPA catalogue loaded in cue, asked before writing.
 
-    Unknown → 422 ``registry_number_unknown`` (the user may send the product as free text, without a number);
-    catalogue unreachable → 503 ``catalogue_unavailable``. A free-text product is not checked."""
+    Never a refusal (owner: accepted with a notice; cue shows it too); catalogue unreachable or failing →
+    503 ``catalogue_unavailable``, nothing written. A free-text product is not checked."""
+    unknown = []
     for product in products:
         if product.registry_number is None:
             continue
@@ -123,18 +128,27 @@ async def check_numbers(tenant_id: str, products: tuple[SeedProduct, ...]) -> No
             logger.warning("treated seed: catalogue unreachable tenant=%s: %s", tenant_id, exc)
             raise HTTPException(status_code=503, detail={"code": "catalogue_unavailable"})
         if status == 404:
-            _unprocessable("registry_number_unknown", "the registry number is not in the MAPA catalogue",
-                           registryNumber=product.registry_number)
+            unknown.append(product.registry_number)
+            continue
         if status != 200:
             logger.warning("treated seed: catalogue answered %s tenant=%s", status, tenant_id)
             raise HTTPException(status_code=503, detail={"code": "catalogue_unavailable"})
+    return unknown
 
 
-def _sowing_key(tenant_id: str, sowing_id: str) -> str:
-    prefix = f"urn:ngsi-ld:AgriParcelOperation:{tenant_id}:"
-    if not sowing_id.startswith(prefix):
-        raise ValueError("the sowing is not an operation of this tenant")
-    return sowing_id[len(prefix):]
+def use_ids(tenant_id: str, sowing_id: str, products: tuple[SeedProduct, ...]) -> list[tuple[SeedProduct, str]]:
+    """Each product with the id of its use, computed before anything is written (422 if the sowing id cannot
+    carry one: the use id derives from its local part)."""
+    local = sowing_id.rsplit(":", 1)[-1] if isinstance(sowing_id, str) else ""
+    out = []
+    for product in products:
+        product_urn = f"urn:ngsi-ld:AgriProductType:{tenant_id}:{product.key}"
+        try:
+            key = seed_use_key(local, product_urn)
+        except ValueError:
+            _unprocessable("sowing_id_unsupported", "this sowing's id cannot carry uses of treated seed")
+        out.append((product, f"urn:ngsi-ld:AgriParcelOperation:{tenant_id}:{key}"))
+    return out
 
 
 async def record_uses(client, tenant_id: str, user_id: str, *, sowing_id: str, parcel_id: str, stamp: str,
@@ -144,19 +158,26 @@ async def record_uses(client, tenant_id: str, user_id: str, *, sowing_id: str, p
     Idempotent: products and uses that exist are kept as they are. Any write failure → 503
     ``treated_seed_not_saved`` (the sowing stays; the same request again completes it)."""
     uses = []
+    planned = use_ids(tenant_id, sowing_id, products)
+    if crop_id is None and products:
+        # Explicit: cue shows the use without its crop (missing «cultivo»); nothing rewrites it later.
+        logger.warning("treated seed: no crop for the uses tenant=%s sowing=%s", tenant_id, sowing_id)
     try:
-        key = _sowing_key(tenant_id, sowing_id)
-        for product in products:
+        for product, use_id in planned:
             product_id = await ensure_plant_protection_product(client, tenant_id, product.name,
                                                                product.registry_number)
-            use_id = f"urn:ngsi-ld:AgriParcelOperation:{tenant_id}:{seed_use_key(key, product_id)}"
+            if not use_id.endswith(f"-seed-{product_id.rsplit(':', 1)[-1][len('ppp-'):]}"):
+                raise RuntimeError(f"product key mismatch: {product_id}")
             attrs = {"crop_id": crop_id} if crop_id else {}
             try:
                 await asyncio.to_thread(
                     create_operation, tenant_id, parcel_id=parcel_id, operation_type=SEED_USE_OPERATION_TYPE,
                     work_order=f"SEED-{stamp[:10]}", operator=user_id, data_source="manual", status="completed",
                     entity_id=use_id, startedAt=stamp, endedAt=stamp, sowing_id=sowing_id,
-                    product_type_id=product_id, **attrs,
+                    product_type_id=product_id, modificationLog=[{
+                        "field": "status", "old": None, "new": "completed", "by": user_id,
+                        "at": datetime.now(timezone.utc).isoformat(), "method": "treated_seed"}],
+                    **attrs,
                 )
             except EntityAlreadyExists:
                 pass  # written by an earlier attempt: never rewritten here
@@ -169,12 +190,14 @@ async def record_uses(client, tenant_id: str, user_id: str, *, sowing_id: str, p
     return uses
 
 
-async def register_uses(tenant_id: str, use_ids: list[str]) -> list[dict]:
-    """Register each use in cue; never raises (the uses are saved; cue lists the ones left unregistered)."""
+async def register_uses(tenant_id: str, uses: list[str], unknown_numbers=()) -> dict:
+    """Register each use in cue; never raises (the uses are saved; cue lists the ones left unregistered).
+
+    The answer's ``treatedSeed``: ``uses`` (id + registration) and ``notInCatalogue`` (numbers kept with a notice)."""
     from ..api.cue_bridge import register_completed
     outcomes = []
-    for use_id in use_ids:
+    for use_id in uses:
         registration = await register_completed(tenant_id, use_id)
         outcomes.append({"operation_id": use_id, **({"registration": registration} if registration else {})})
-    return outcomes
+    return {"uses": outcomes, "notInCatalogue": list(unknown_numbers)}
 

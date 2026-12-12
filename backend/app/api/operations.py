@@ -9,6 +9,7 @@ from nkz_platform_sdk.orion import OrionClient
 
 from .. import config
 from .cue_bridge import register_completed
+from .record import stored_sowing_crop
 
 from ..services import irrigation_bridge, treated_seed
 from ..config import VALID_OPERATION_TYPES, VALID_STATUSES
@@ -344,11 +345,12 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
         raise HTTPException(400, error)
     body = _composition_or_422(op_type, body, stored=entity)
     spraying = op_type == "spraying"
-    seed_products = ()
     if op_type == "sowing":
+        # Lot and kg go with the completion; the products go to /treated-seed once it is completed.
         seed_products, seed_attrs = treated_seed.take(body)
+        if seed_products:
+            _unprocessable("treated_seed_separate", "send the treated seed products to /treated-seed after completing")
         body.update(seed_attrs)
-        await treated_seed.check_numbers(tenant_id, seed_products)
     if spraying:
         start, chosen_crop, applicator = _spray_fields(body, tenant_id)
     else:
@@ -459,49 +461,38 @@ async def api_complete_operation(operation_id: str, request: Request, body: dict
         registration = await register_completed(tenant_id, operation_id)
         if registration:
             result = {**(result or {}), "registration": registration}
-    if op_type == "sowing" and seed_products:
-        stamp = ended_at or ((result or {}).get("endedAt") or {}).get("value", {}).get("@value")
-        seed = await _sowing_uses(tenant_id, _get_user_id(request), operation_id, parcel_ref, stamp, seed_products)
-        result = {**(result or {}), treated_seed.BODY_KEY: seed}
     return result
-
-
-async def _sowing_uses(tenant_id: str, user_id: str, sowing_id: str, parcel_ref: str, stamp, products) -> list:
-    """Record and register the uses of treated seed of a completed sowing; [] without products."""
-    if not products:
-        return []
-    if not parcel_ref or not isinstance(stamp, str):
-        _unprocessable("sowing_incomplete", "the sowing has no parcel or no end instant")
-    day = date.fromisoformat(stamp[:10])
-    # The crop a spraying of that day resolves to: cue names the treated seed on later sprayings by it.
-    crop_id = await _spray_crop(tenant_id, parcel_ref, day, max(day, date.today()), None)
-    client = OrionClient(tenant_id, base_url=config.ORION_URL, context_url=config.CONTEXT_URL)
-    try:
-        uses = await treated_seed.record_uses(client, tenant_id, user_id, sowing_id=sowing_id, parcel_id=parcel_ref,
-                                              stamp=stamp, crop_id=crop_id, products=products)
-    finally:
-        await client.close()
-    return await treated_seed.register_uses(tenant_id, uses)
 
 
 @router.post("/operations/{operation_id}/treated-seed")
 async def api_sowing_treated_seed(operation_id: str, request: Request, body: dict):
-    """Finish the uses of treated seed of a completed sowing when its completion answered
-    ``treated_seed_not_saved``. Idempotent: uses that exist are kept as they are.
-    ASSUMPTION: whoever may complete a sowing may call it (the same products as in the completion)."""
+    """Add the uses of treated seed of a completed sowing (also later: legitimate). Only adds: never changes
+    or removes a use (that is a correction, not here). Idempotent; the same actors as completing a sowing."""
     tenant_id = _get_tenant(request)
     entity = _get_or_404(tenant_id, operation_id)
     if _prop_val(entity.get("operationType")) != "sowing" or _prop_val(entity.get("status")) != "completed":
         _unprocessable("not_a_completed_sowing", "only a completed sowing has uses of treated seed")
+    if not can_transition("in_progress", "completed", _resolve_actor(_get_roles(request))).allowed:
+        raise HTTPException(403, "Only who may complete a sowing may add its treated seed")
     products = treated_seed.parse_products(body.get(treated_seed.BODY_KEY))
     if not products:
         _unprocessable("invalid_treated_seed", "treatedSeed needs at least one product")
-    await treated_seed.check_numbers(tenant_id, products)
+    treated_seed.use_ids(tenant_id, operation_id, products)  # 422 before anything is written
     link = entity.get("hasAgriParcel") or entity.get("refAgriParcel") or {}
     parcel_ref = link.get("object", "") if isinstance(link, dict) else ""
     ended = _prop_val(entity.get("endedAt"))
     stamp = ended.get("@value") if isinstance(ended, dict) else ended
-    seed = await _sowing_uses(tenant_id, _get_user_id(request), operation_id, parcel_ref, stamp, products)
+    if not parcel_ref or not isinstance(stamp, str):
+        _unprocessable("sowing_incomplete", "the sowing has no parcel or no end instant")
+    unknown = await treated_seed.check_numbers(tenant_id, products)
+    client = OrionClient(tenant_id, base_url=config.ORION_URL, context_url=config.CONTEXT_URL)
+    try:
+        crop_id = await stored_sowing_crop(client, parcel_ref, operation_id, date.fromisoformat(stamp[:10]))
+        uses = await treated_seed.record_uses(client, tenant_id, _get_user_id(request), sowing_id=operation_id,
+                                              parcel_id=parcel_ref, stamp=stamp, crop_id=crop_id, products=products)
+    finally:
+        await client.close()
+    seed = await treated_seed.register_uses(tenant_id, uses, unknown)
     return {"operation_id": operation_id, treated_seed.BODY_KEY: seed}
 
 

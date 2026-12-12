@@ -78,12 +78,14 @@ def seed(env, monkeypatch):
 def test_products_are_read_and_the_same_product_twice_is_one_use():
     got = ts.parse_products([{"name": " HILEO NT ", "registryNumber": "es-00599"},
                              {"name": "Hileo", "registryNumber": "ES-00599"}, {"name": "Semilla casera"}])
-    assert got == (ts.SeedProduct("HILEO NT", "es-00599"), ts.SeedProduct("Semilla casera", None))
+    assert got == (ts.SeedProduct("HILEO NT", "es-00599", "ppp-es-00599"),
+                   ts.SeedProduct("Semilla casera", None, "ppp-x-semilla-casera"))
     assert ts.parse_products(None) == () and ts.parse_products([]) == ()
 
 
 @pytest.mark.parametrize("raw", ["HILEO", [{"registryNumber": NUMBER}], [{"name": "  "}], ["HILEO"],
                                  [{"name": "x" * 201}], [{"name": "A", "registryNumber": 599}],
+                                 [{"name": "!!!"}], [{"name": "A", "registryNumber": "--"}],
                                  [{"name": f"p{i}"} for i in range(11)]])
 def test_a_malformed_product_list_is_refused(raw):
     with pytest.raises(HTTPException) as exc:
@@ -95,7 +97,7 @@ def test_lot_and_kilograms_go_to_the_sowing_in_kgm():
     body = {"batch": " L-2026-11 ", "quantity": "180.5", "treatedSeed": SEED, "seedingRate": 180}
     products, attrs = ts.take(body)
     assert attrs == {"batch": "L-2026-11", "quantity": {"value": 180.5, "unitCode": "KGM"}}
-    assert products == (ts.SeedProduct("HILEO NT", NUMBER),) and body == {"seedingRate": 180}
+    assert products == (ts.SeedProduct("HILEO NT", NUMBER, "ppp-es-00599"),) and body == {"seedingRate": 180}
     assert ts.take({}) == ((), {})
 
 
@@ -121,17 +123,25 @@ def _check(monkeypatch, answer, products):
     return asked
 
 
+def _numbers(monkeypatch, answers, products):
+    monkeypatch.setattr(ts, "_catalogue_answer", lambda tenant_id, number: answers[number])
+    return asyncio.run(ts.check_numbers(T, products))
+
+
 def test_a_number_in_the_catalogue_passes_and_free_text_is_not_asked(monkeypatch):
     assert _check(monkeypatch, 200, (ts.SeedProduct("A", NUMBER), ts.SeedProduct("B", None))) == [NUMBER]
 
 
-@pytest.mark.parametrize("answer,status,code", [
-    (404, 422, "registry_number_unknown"), (503, 503, "catalogue_unavailable"),
-    (401, 503, "catalogue_unavailable"), (httpx.ConnectError("down"), 503, "catalogue_unavailable")])
-def test_an_unknown_number_or_a_silent_catalogue_stops_before_writing(monkeypatch, answer, status, code):
+def test_a_number_not_in_the_catalogue_is_kept_with_a_notice_never_refused(monkeypatch):
+    products = (ts.SeedProduct("A", NUMBER), ts.SeedProduct("B", "ES-99999"))
+    assert _numbers(monkeypatch, {NUMBER: 200, "ES-99999": 404}, products) == ["ES-99999"]
+
+
+@pytest.mark.parametrize("answer", [503, 401, 500, httpx.ConnectError("down")])
+def test_a_silent_catalogue_stops_before_writing(monkeypatch, answer):
     with pytest.raises(HTTPException) as exc:
         _check(monkeypatch, answer, (ts.SeedProduct("A", NUMBER),))
-    assert exc.value.status_code == status and exc.value.detail["code"] == code
+    assert exc.value.status_code == 503 and exc.value.detail["code"] == "catalogue_unavailable"
 
 
 def test_the_number_is_escaped_in_the_catalogue_path(monkeypatch):
@@ -237,9 +247,12 @@ def test_a_sowing_with_treated_seed_writes_lot_kg_and_one_use_per_product(env, s
     products = env["orion"].entities
     assert set(products) == {PRODUCT, FREE, f"urn:ngsi-ld:AgriApp:{T}:mapa-rpf"}
     assert seed.registered == [USE, f"{DET}-seed-x-semilla-casera"]
-    assert r.json()["treatedSeed"] == [
+    assert r.json()["treatedSeed"] == {"uses": [
         {"operation_id": USE, "registration": {"status": "registered", "faltan": []}},
-        {"operation_id": f"{DET}-seed-x-semilla-casera", "registration": {"status": "registered", "faltan": []}}]
+        {"operation_id": f"{DET}-seed-x-semilla-casera", "registration": {"status": "registered", "faltan": []}}],
+        "notInCatalogue": []}
+    log = use["modificationLog"][0]
+    assert log["by"] == "u1" and log["new"] == "completed" and log["method"] == "treated_seed"
 
 
 def test_a_sowing_without_treated_seed_answers_as_before(env, seed):
@@ -254,11 +267,17 @@ def test_treated_seed_needs_a_client_id(env, seed):
     assert env["created"] == [] and seed.uses == []
 
 
-def test_an_unknown_number_writes_nothing(env, seed):
+def test_an_unknown_number_is_recorded_with_a_notice(env, seed):
     r = _post(_sow(client_id=CID, treatedSeed=[{"name": "X", "registryNumber": "ES-99999"}]))
-    assert r.status_code == 422 and r.json()["detail"] == {
-        "code": "registry_number_unknown", "detail": "the registry number is not in the MAPA catalogue",
-        "registryNumber": "ES-99999"}
+    assert r.status_code == 201, r.text
+    assert r.json()["treatedSeed"]["notInCatalogue"] == ["ES-99999"]
+    assert [u[1]["entity_id"] for u in seed.uses] == [f"{DET}-seed-es-99999"]
+
+
+def test_a_silent_catalogue_writes_nothing(env, seed):
+    seed.catalogue = {NUMBER: 503}
+    r = _post(_sow(client_id=CID, treatedSeed=SEED))
+    assert r.status_code == 503 and r.json()["detail"]["code"] == "catalogue_unavailable"
     assert env["created"] == [] and seed.uses == []
 
 
@@ -271,12 +290,13 @@ def test_uses_that_fail_are_finished_by_the_same_request_again(env, seed):
     env["orion"].stored[DET] = _stored(endedAt={"type": "Property",
                                                 "value": {"@type": "DateTime", "@value": "2026-11-10T12:00:00Z"}})
     seed.use_fails = False
+    env["orion"].ops = [SOWN]
     for _ in range(2):
         again = _post(_sow(client_id=CID, treatedSeed=SEED))
         assert again.status_code == 200 and again.json()["duplicate"] is True
-        assert [u["operation_id"] for u in again.json()["treatedSeed"]] == [USE]
+        assert [u["operation_id"] for u in again.json()["treatedSeed"]["uses"]] == [USE]
     assert len(env["created"]) == 1 and [u[1]["entity_id"] for u in seed.uses] == [USE]
-    assert seed.uses[0][1]["startedAt"] == "2026-11-10T12:00:00Z"
+    assert seed.uses[0][1]["startedAt"] == "2026-11-10T12:00:00Z" and seed.uses[0][1]["crop_id"] == PLANNED["id"]
 
 
 def test_a_repeated_sowing_without_treated_seed_writes_no_use(env, seed):
@@ -285,78 +305,116 @@ def test_a_repeated_sowing_without_treated_seed_writes_no_use(env, seed):
     assert r.status_code == 200 and "treatedSeed" not in r.json() and seed.uses == []
 
 
-# ── complete a planned sowing ─────────────────────────────────────────────────
+# ── complete a planned sowing, then add its treated seed ─────────────────────
 
+SOWN = {"id": DET, "type": "AgriParcelOperation", "hasAgriParcel": P, "operationType": "sowing",
+        "status": "completed", "endedAt": "2026-11-10T12:00:00Z"}
 PLANNED_SOWING = {"id": DET, "status": {"value": "in_progress"}, "operationType": {"value": "sowing"},
                   "hasAgriParcel": {"type": "Relationship", "object": P}, "cropType": {"value": "TRZAX"},
                   "variety": {"value": "KWS"}, "seedingRate": {"value": 180}}
+COMPLETED_SOWING = {**PLANNED_SOWING, "status": {"value": "completed"},
+                    "endedAt": {"value": {"@type": "DateTime", "@value": "2026-11-10T09:30:00Z"}}}
 
 
 @pytest.fixture
 def complete(seed, monkeypatch):
-    state = SimpleNamespace(updates=[], entity=dict(PLANNED_SOWING), crop="urn:ngsi-ld:AgriParcelOperation:x:c")
+    state = SimpleNamespace(updates=[], entity=dict(PLANNED_SOWING), crop_fails=False,
+                            orion=SeedOrion([PLANNED], ops=[SOWN]))
 
     def done(tenant_id, operation_id, ended_at=None, extra_attrs=None, **kw):
         state.updates.append((operation_id, ended_at, extra_attrs))
-        return {"endedAt": {"type": "Property", "value": {"@type": "DateTime", "@value": "2026-11-12T09:30:00+00:00"}}}
+        return {}
 
-    async def crop(tenant_id, parcel_ref, day, today, chosen):
-        state.crop_day = day
-        return state.crop
-
-    class Client:
-        def __init__(self, *a, **k):
-            self.entities = {}
-
-        async def create_entity(self, entity):
-            self.entities[entity["id"]] = entity
-
-        async def close(self):
-            pass
+    def client(*a, **k):
+        if state.crop_fails:
+            async def boom(*a, **k):
+                raise httpx.ConnectError("down")
+            state.orion.query_entities = boom
+        return state.orion
 
     monkeypatch.setattr(ops_api, "_get_or_404", lambda t, i: state.entity)
     monkeypatch.setattr(ops_api, "complete_operation", done)
-    monkeypatch.setattr(ops_api, "_spray_crop", crop)
-    monkeypatch.setattr(ops_api, "OrionClient", Client)
+    monkeypatch.setattr(ops_api, "OrionClient", client)
     return state
 
 
-def test_completing_a_sowing_with_treated_seed_records_its_uses_at_its_end(seed, complete):
-    r = TestClient(app).post(f"/api/field-operations/operations/{DET}/complete", headers=H,
-                             json={"batch": "L-7", "quantity": 95, "treatedSeed": SEED})
+COMPLETE = f"/api/field-operations/operations/{DET}/complete"
+ADD = f"/api/field-operations/operations/{DET}/treated-seed"
+
+
+def test_completing_a_sowing_writes_lot_and_kg_and_refuses_products(seed, complete):
+    r = TestClient(app).post(COMPLETE, headers=H, json={"batch": "L-7", "quantity": 95})
     assert r.status_code == 200, r.text
     _, _, extra = complete.updates[0]
     assert extra["batch"] == "L-7" and extra["quantity"] == {"value": 95.0, "unitCode": "KGM"}
-    assert "treatedSeed" not in extra
-    (_, use), = seed.uses
-    assert use["entity_id"] == USE and use["sowing_id"] == DET and use["crop_id"] == complete.crop
-    assert use["startedAt"] == "2026-11-12T09:30:00+00:00" and complete.crop_day == date(2026, 11, 12)
-    assert r.json()["treatedSeed"][0]["operation_id"] == USE
+    # Products go to their own route once the sowing is completed: a completion never carries them.
+    refused = TestClient(app).post(COMPLETE, headers=H, json={"treatedSeed": SEED})
+    assert refused.status_code == 422 and refused.json()["detail"]["code"] == "treated_seed_separate"
+    assert len(complete.updates) == 1 and seed.uses == []
 
 
-def test_completing_a_sowing_without_treated_seed_writes_no_use(seed, complete):
-    r = TestClient(app).post(f"/api/field-operations/operations/{DET}/complete", headers=H, json={})
-    assert r.status_code == 200 and "treatedSeed" not in r.json() and seed.uses == []
-
-
-def test_an_unknown_number_leaves_the_sowing_uncompleted(seed, complete):
-    r = TestClient(app).post(f"/api/field-operations/operations/{DET}/complete", headers=H,
-                             json={"treatedSeed": [{"name": "X", "registryNumber": "ES-1"}]})
-    assert r.status_code == 422 and complete.updates == [] and seed.uses == []
-
-
-def test_the_uses_of_a_completed_sowing_are_finished_through_their_own_route(seed, complete):
-    url = f"/api/field-operations/operations/{DET}/treated-seed"
-    refused = TestClient(app).post(url, headers=H, json={"treatedSeed": SEED})
+def test_treated_seed_is_added_to_a_completed_sowing_with_the_crop_it_sowed(seed, complete):
+    refused = TestClient(app).post(ADD, headers=H, json={"treatedSeed": SEED})
     assert refused.status_code == 422 and refused.json()["detail"]["code"] == "not_a_completed_sowing"
-    complete.entity = {**PLANNED_SOWING, "status": {"value": "completed"},
-                       "endedAt": {"value": {"@type": "DateTime", "@value": "2026-11-12T09:30:00Z"}}}
-    for _ in range(2):
-        r = TestClient(app).post(url, headers=H, json={"treatedSeed": SEED})
-        assert r.status_code == 200 and r.json()["treatedSeed"][0]["operation_id"] == USE
-    assert [u[1]["entity_id"] for u in seed.uses] == [USE]
-    empty = TestClient(app).post(url, headers=H, json={"treatedSeed": []})
-    assert empty.status_code == 422
+    complete.entity = COMPLETED_SOWING
+    for _ in range(2):  # adding again writes nothing new
+        r = TestClient(app).post(ADD, headers=H, json={"treatedSeed": SEED})
+        assert r.status_code == 200, r.text
+        assert r.json()["treatedSeed"]["uses"][0]["operation_id"] == USE
+    (_, use), = seed.uses
+    assert use["crop_id"] == PLANNED["id"] and use["startedAt"] == "2026-11-10T09:30:00Z"
+    assert TestClient(app).post(ADD, headers=H, json={"treatedSeed": []}).status_code == 422
+
+
+def test_unreadable_crop_data_adds_nothing(seed, complete):
+    complete.entity, complete.crop_fails = COMPLETED_SOWING, True
+    r = TestClient(app).post(ADD, headers=H, json={"treatedSeed": SEED})
+    assert r.status_code == 503 and r.json()["detail"]["code"] == "crop_data_unavailable" and seed.uses == []
+
+
+def test_a_sowing_id_that_cannot_carry_a_use_is_refused_before_writing(seed, complete):
+    odd = "urn:ngsi-ld:AgriParcelOperation:tenant-a:plan.2026"
+    complete.entity = {**COMPLETED_SOWING, "id": odd}
+    r = TestClient(app).post(f"/api/field-operations/operations/{odd}/treated-seed", headers=H,
+                             json={"treatedSeed": SEED})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "sowing_id_unsupported"
+    assert seed.uses == [] and complete.orion.entities == {}
+
+
+# ── the crop a use takes ──────────────────────────────────────────────────────
+
+ACTIVE_MAIN = {"id": "urn:ngsi-ld:AgriCrop:t:p1:main", "type": "AgriCrop", "refAgriParcel": P, "status": "active",
+               "cropRole": "main_crop", "species": "TRZAX", "plantingDate": "2026-10-01",
+               "plantingDateSource": "manual", "expectedTerminationDate": "2027-07-31"}
+PLANNED_COVER = {**PLANNED, "id": "urn:ngsi-ld:AgriCrop:t:p1:cover", "cropRole": "cover_crop", "species": "VICSA"}
+
+
+def test_a_cover_sown_under_a_standing_main_crop_takes_the_cover_not_the_main():
+    from app.services.record import match_record, sown_crop, treated_crop
+    crops, day, today = [ACTIVE_MAIN, PLANNED_COVER], date(2026, 11, 10), date(2026, 11, 20)
+    landed = match_record(P, crops, [], "sowing", day, today)
+    assert landed.ok and landed.crop_id == PLANNED_COVER["id"]
+    ops = [SOWN]
+    assert sown_crop(P, crops, ops, DET, today) == landed.crop_id
+    # The spraying resolver would name the main crop: the reason it is not used for a use.
+    assert treated_crop(P, crops, ops, day, today, None) == ACTIVE_MAIN["id"]
+
+
+def test_a_use_takes_no_crop_when_its_sowing_moves_no_cycle():
+    from app.services.record import sown_crop
+    assert sown_crop(P, [ACTIVE_MAIN], [], DET, date(2026, 11, 20)) is None
+
+
+def test_a_use_among_the_operations_changes_no_cycle_for_harvests_or_sprayings():
+    from app.services.record import current_cycle, match_record
+    use = {"id": USE, "type": "AgriParcelOperation", "hasAgriParcel": P, "operationType": "pesticide",
+           "status": "completed", "endedAt": "2026-11-10T12:00:00Z", "hasSowingOperation": DET,
+           "hasAgriCrop": PLANNED["id"]}
+    crops, today = [PLANNED], date(2027, 7, 20)
+    for at in (date(2026, 12, 1), date(2027, 7, 15)):
+        assert current_cycle(P, crops, [SOWN, use], at, today) == current_cycle(P, crops, [SOWN], at, today)
+    h = match_record(P, crops, [SOWN, use], "harvesting", date(2027, 7, 15), today)
+    assert h == match_record(P, crops, [SOWN], "harvesting", date(2027, 7, 15), today) and h.ok
 
 
 # ── CUE ───────────────────────────────────────────────────────────────────────
@@ -370,6 +428,8 @@ SEED_USE = {"id": USE, "operationType": {"type": "Property", "value": "pesticide
 
 def test_a_use_goes_to_cue_as_a_treatment_with_only_its_operation():
     assert cb._build_siex_payload(SEED_USE) == {"operation_id": USE, "parcela_id": P, "fecha": "2026-11-10"}
+    authored = {**SEED_USE, "operator": {"type": "Property", "value": "u1"}}
+    assert cb._build_siex_payload(authored)["usuario"] == "u1"
     assert cb.is_seed_use(SEED_USE)
     bare = {k: v for k, v in SEED_USE.items() if k != "hasSowingOperation"}
     assert not cb.is_seed_use(bare) and cb._build_siex_payload(bare) == {}
@@ -432,12 +492,26 @@ def test_record_uses_ids_are_deterministic_and_any_store_error_is_a_503(monkeypa
         return {}
     monkeypatch.setattr(ts, "create_operation", create)
     args = dict(sowing_id=DET, parcel_id=P, stamp="2026-11-10T12:00:00Z", crop_id=None)
-    products = (ts.SeedProduct("HILEO NT", NUMBER),)
+    products = ts.parse_products(SEED)
     assert asyncio.run(ts.record_uses(client, T, "u1", products=products, **args)) == [USE]
     assert "crop_id" not in calls[0]
     with pytest.raises(HTTPException) as exc:
         asyncio.run(ts.record_uses(client, T, "u1", products=products, **args))
     assert exc.value.status_code == 503 and exc.value.detail["code"] == "treated_seed_not_saved"
-    with pytest.raises(HTTPException):  # a sowing of another tenant never gets a use
+    with pytest.raises(HTTPException) as odd:  # an id that cannot carry a use: refused, nothing written
         asyncio.run(ts.record_uses(client, T, "u1", products=products,
-                                   **{**args, "sowing_id": "urn:ngsi-ld:AgriParcelOperation:other:x"}))
+                                   **{**args, "sowing_id": "urn:ngsi-ld:AgriParcelOperation:t:a.b"}))
+    assert odd.value.status_code == 422 and len(calls) == 2
+
+
+def test_a_sowing_that_moves_several_cycles_names_none(monkeypatch):
+    from app.services import record as rec
+
+    def cycles(*ids_starts):
+        return SimpleNamespace(cycles=[SimpleNamespace(crop_id=i, start=st) for i, st in ids_starts])
+
+    def resolve(parcel, crops, ops, at):
+        with_it = any(o.get("id") == DET for o in ops)
+        return cycles(("a", 2 if with_it else 1), ("b", 2 if with_it else 1)) if with_it else cycles(("a", 1), ("b", 1))
+    monkeypatch.setattr(rec, "resolve_crop_cycles", resolve)
+    assert rec.sown_crop(P, [], [SOWN], DET, date(2026, 11, 20)) is None
