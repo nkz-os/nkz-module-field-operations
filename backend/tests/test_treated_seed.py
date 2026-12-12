@@ -60,7 +60,8 @@ def seed(env, monkeypatch):
 
     def catalogue(tenant_id, number):
         state.asked.append(number)
-        return state.catalogue.get(number, 404)
+        status = state.catalogue.get(number, 404)
+        return status, (number.upper() if status == 200 else None)
 
     async def register(tenant_id, operation_id):
         state.registered.append(operation_id)
@@ -117,19 +118,36 @@ def _check(monkeypatch, answer, products):
         asked.append(number)
         if isinstance(answer, Exception):
             raise answer
-        return answer
+        return answer, (number if answer == 200 else None)
     monkeypatch.setattr(ts, "_catalogue_answer", catalogue)
     asyncio.run(ts.check_numbers(T, products))
     return asked
 
 
 def _numbers(monkeypatch, answers, products):
-    monkeypatch.setattr(ts, "_catalogue_answer", lambda tenant_id, number: answers[number])
-    return asyncio.run(ts.check_numbers(T, products))
+    monkeypatch.setattr(ts, "_catalogue_answer",
+                        lambda tenant_id, number: (answers[number], "ES-00599" if answers[number] == 200 else None))
+    return asyncio.run(ts.check_numbers(T, products))[1]
 
 
 def test_a_number_in_the_catalogue_passes_and_free_text_is_not_asked(monkeypatch):
-    assert _check(monkeypatch, 200, (ts.SeedProduct("A", NUMBER), ts.SeedProduct("B", None))) == [NUMBER]
+    assert _check(monkeypatch, 200, ts.parse_products([{"name": "A", "registryNumber": NUMBER}, {"name": "B"}])) == [NUMBER]
+
+
+def test_a_known_number_takes_the_catalogue_spelling_and_one_product_key(monkeypatch):
+    monkeypatch.setattr(ts, "_catalogue_answer", lambda tenant_id, number: (200, "ES-00599"))
+    typed = ts.parse_products([{"name": "HILEO NT", "registryNumber": "es00599"},
+                               {"name": "Hileo", "registryNumber": "ES 00599"}])
+    assert len(typed) == 2  # two spellings: two keys before the catalogue speaks
+    products, unknown = asyncio.run(ts.check_numbers(T, typed))
+    assert products == (ts.SeedProduct("HILEO NT", "ES-00599", "ppp-es-00599"),) and unknown == []
+
+
+def test_a_catalogue_answer_without_the_number_is_not_trusted(monkeypatch):
+    monkeypatch.setattr(ts, "_catalogue_answer", lambda tenant_id, number: (200, None))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(ts.check_numbers(T, ts.parse_products(SEED)))
+    assert exc.value.status_code == 503
 
 
 def test_a_number_not_in_the_catalogue_is_kept_with_a_notice_never_refused(monkeypatch):
@@ -159,9 +177,9 @@ def test_the_number_is_escaped_in_the_catalogue_path(monkeypatch):
 
         def get(self, url, headers):
             seen.append(url)
-            return SimpleNamespace(status_code=200)
+            return SimpleNamespace(status_code=200, json=lambda: {"numero_registro": " 25/123 "})
     monkeypatch.setattr(ts.httpx, "Client", Client)
-    ts._catalogue_answer(T, "25/123")
+    assert ts._catalogue_answer(T, "25/123") == (200, "25/123")
     assert seen[0].endswith("/api/modules/cue/productos-ropo/25%2F123")
 
 

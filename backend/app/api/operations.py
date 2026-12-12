@@ -477,14 +477,14 @@ async def api_sowing_treated_seed(operation_id: str, request: Request, body: dic
     products = treated_seed.parse_products(body.get(treated_seed.BODY_KEY))
     if not products:
         _unprocessable("invalid_treated_seed", "treatedSeed needs at least one product")
-    treated_seed.use_ids(tenant_id, operation_id, products)  # 422 before anything is written
     link = entity.get("hasAgriParcel") or entity.get("refAgriParcel") or {}
     parcel_ref = link.get("object", "") if isinstance(link, dict) else ""
     ended = _prop_val(entity.get("endedAt"))
     stamp = ended.get("@value") if isinstance(ended, dict) else ended
     if not parcel_ref or not isinstance(stamp, str):
         _unprocessable("sowing_incomplete", "the sowing has no parcel or no end instant")
-    unknown = await treated_seed.check_numbers(tenant_id, products)
+    products, unknown = await treated_seed.check_numbers(tenant_id, products)
+    treated_seed.use_ids(tenant_id, operation_id, products)  # 422 before anything is written
     client = OrionClient(tenant_id, base_url=config.ORION_URL, context_url=config.CONTEXT_URL)
     try:
         crop_id = await stored_sowing_crop(client, parcel_ref, operation_id, date.fromisoformat(stamp[:10]))

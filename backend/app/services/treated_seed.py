@@ -106,34 +106,52 @@ def take(body: dict) -> tuple[tuple[SeedProduct, ...], dict]:
     return products, attrs
 
 
-def _catalogue_answer(tenant_id: str, number: str) -> int:
+def _catalogue_answer(tenant_id: str, number: str) -> tuple[int, Optional[str]]:
+    """(status, the number as the catalogue writes it when it has the product)."""
     url = f"{CUE_API_URL.rstrip('/')}/api/modules/cue/productos-ropo/{quote(number, safe='')}"
     headers = {"X-Tenant-ID": tenant_id, "X-Internal-Service-Secret": INTERNAL_SERVICE_SECRET}
     with httpx.Client(timeout=_CATALOGUE_TIMEOUT_S) as client:
-        return client.get(url, headers=headers).status_code
+        resp = client.get(url, headers=headers)
+    canonical = None
+    if resp.status_code == 200:
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        value = body.get("numero_registro") if isinstance(body, dict) else None
+        canonical = value.strip() if isinstance(value, str) and value.strip() else None
+    return resp.status_code, canonical
 
 
-async def check_numbers(tenant_id: str, products: tuple[SeedProduct, ...]) -> list[str]:
-    """The registry numbers not in the open version of the MAPA catalogue loaded in cue, asked before writing.
+async def check_numbers(tenant_id: str, products: tuple[SeedProduct, ...]) -> tuple[tuple[SeedProduct, ...], list[str]]:
+    """Ask the MAPA catalogue loaded in cue (open version) about each number, before anything is written.
 
-    Never a refusal (owner: accepted with a notice; cue shows it too); catalogue unreachable or failing →
-    503 ``catalogue_unavailable``, nothing written. A free-text product is not checked."""
-    unknown = []
+    Returns the products with each known number as the catalogue writes it (``es00599`` → ``ES-00599``: one
+    product key, and cue finds it), and the numbers it does not have. Never a refusal (owner: accepted with a
+    notice; cue shows it too); catalogue unreachable or failing → 503 ``catalogue_unavailable``."""
+    unknown, out, keys = [], [], set()
     for product in products:
         if product.registry_number is None:
+            if product.key not in keys:
+                keys.add(product.key)
+                out.append(product)
             continue
         try:
-            status = await asyncio.to_thread(_catalogue_answer, tenant_id, product.registry_number)
+            status, canonical = await asyncio.to_thread(_catalogue_answer, tenant_id, product.registry_number)
         except httpx.HTTPError as exc:
             logger.warning("treated seed: catalogue unreachable tenant=%s: %s", tenant_id, exc)
             raise HTTPException(status_code=503, detail={"code": "catalogue_unavailable"})
         if status == 404:
             unknown.append(product.registry_number)
-            continue
-        if status != 200:
+        elif status != 200 or canonical is None:
             logger.warning("treated seed: catalogue answered %s tenant=%s", status, tenant_id)
             raise HTTPException(status_code=503, detail={"code": "catalogue_unavailable"})
-    return unknown
+        else:
+            product = SeedProduct(product.name, canonical, plant_protection_key(product.name, canonical))
+        if product.key not in keys:
+            keys.add(product.key)
+            out.append(product)
+    return tuple(out), unknown
 
 
 def use_ids(tenant_id: str, sowing_id: str, products: tuple[SeedProduct, ...]) -> list[tuple[SeedProduct, str]]:

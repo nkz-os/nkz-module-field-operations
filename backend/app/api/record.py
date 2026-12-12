@@ -412,9 +412,9 @@ async def record_operation(request: Request, body: dict):
         if seed_products and not entity_id:
             # Without it a retry would write a second sowing instead of finishing the uses of the first.
             _unprocessable("client_id_required", "a sowing with treated seed needs a client_id")
+        seed_products, unknown_numbers = await treated_seed.check_numbers(tenant_id, seed_products)
         if seed_products:
             treated_seed.use_ids(tenant_id, entity_id, seed_products)  # 422 before anything is written
-        unknown_numbers = await treated_seed.check_numbers(tenant_id, seed_products)
 
     parcel_urn = normalize_parcel_urn(str(body["parcel_id"]))
     client = _orion(tenant_id)
