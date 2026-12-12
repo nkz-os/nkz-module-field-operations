@@ -476,13 +476,6 @@ async def record_operation(request: Request, body: dict):
         logger.info("record: %s tenant=%s parcel=%s crop=%s op=%s", op_type, tenant_id, parcel_urn,
                     match.crop_id, entity.get("id"))
 
-        seed = None
-        if seed_products:
-            # The crop the sowing landed on is the one a later spraying of it resolves to (cue joins on it).
-            uses = await treated_seed.record_uses(
-                client, tenant_id, user_id, sowing_id=entity["id"], parcel_id=parcel_urn, stamp=stamp,
-                crop_id=match.crop_id, products=seed_products)
-            seed = await treated_seed.register_uses(tenant_id, uses, unknown_numbers)
         if op_type == "sowing":
             await _sown_variety_to_crop(client, tenant_id, crops, match.crop_id, attrs["variety"])
 
@@ -494,6 +487,14 @@ async def record_operation(request: Request, body: dict):
                 reconciled = True
             except Exception as exc:  # noqa: BLE001 — the record stands; the sweep catches up
                 logger.warning("record: reconcile failed tenant=%s parcel=%s: %s", tenant_id, parcel_urn, exc)
+        seed = None
+        if seed_products:
+            # Last: a failure here (503; the same request finishes it) leaves the steps above done.
+            # The crop the sowing landed on is the one a later spraying of it resolves to (cue joins on it).
+            uses = await treated_seed.record_uses(
+                client, tenant_id, user_id, sowing_id=entity["id"], parcel_id=parcel_urn, stamp=stamp,
+                crop_id=match.crop_id, products=seed_products)
+            seed = await treated_seed.register_uses(tenant_id, uses, unknown_numbers)
         return {"operation_id": entity.get("id"), "operation_type": op_type, "parcel_id": parcel_urn,
                 "date": day.isoformat(), "duplicate": False, "crop_id": match.crop_id, "species": match.species,
                 "role": match.role, "campaign": match.campaign, "harvest_campaign": match.harvest_campaign,

@@ -148,7 +148,16 @@ def sown_crop(parcel_urn: str, crops: list[dict], ops: list[dict], sowing_id: st
     without = {cy.crop_id: cy for cy in resolve_crop_cycles(
         parcel_urn, crops, [o for o in ops if o.get("id") != sowing_id], at).cycles}
     moved = [cy.crop_id for cy in with_it.cycles if cy.crop_id not in without or cy.start != without[cy.crop_id].start]
-    return moved[0] if len(moved) == 1 else None
+    if len(moved) == 1:
+        return moved[0]
+    if moved:
+        return None
+    # A later sowing of a cycle another one already started (completed plan, work order): its own link,
+    # when it names a cycle of the parcel.
+    sowing = next((o for o in ops if o.get("id") == sowing_id), {})
+    link = sowing.get("hasAgriCrop") or sowing.get("refAgriCrop")
+    link = link.get("object") if isinstance(link, dict) else link
+    return link if link in {cy.crop_id for cy in with_it.cycles} else None
 
 
 class CropNotStanding(ValueError):

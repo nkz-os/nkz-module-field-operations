@@ -27,6 +27,19 @@ USE = f"{DET}-seed-es-00599"
 SEED = [{"name": "HILEO NT", "registryNumber": NUMBER}]
 
 
+@pytest.fixture(autouse=True)
+def cue_installed(monkeypatch):
+    """CUE installed for the tenant unless a test says otherwise."""
+    state = SimpleNamespace(installed=True, error=None)
+
+    async def installed(tenant_id):
+        if state.error:
+            raise state.error
+        return state.installed
+    monkeypatch.setattr(ts, "_cue_installed", installed)
+    return state
+
+
 class SeedOrion(FakeOrion):
     """The record fake plus the async create the SDK uses for products (409 = exists)."""
     def __init__(self, *a, **k):
@@ -533,3 +546,83 @@ def test_a_sowing_that_moves_several_cycles_names_none(monkeypatch):
         return cycles(("a", 2 if with_it else 1), ("b", 2 if with_it else 1)) if with_it else cycles(("a", 1), ("b", 1))
     monkeypatch.setattr(rec, "resolve_crop_cycles", resolve)
     assert rec.sown_crop(P, [], [SOWN], DET, date(2026, 11, 20)) is None
+
+
+# ── review follow-ups ─────────────────────────────────────────────────────────
+
+def test_without_cue_numbers_are_not_asked_and_carry_no_notice(monkeypatch, cue_installed):
+    cue_installed.installed = False
+    asked = []
+    monkeypatch.setattr(ts, "_catalogue_answer", lambda t, n: asked.append(n) or (500, None))
+    products = ts.parse_products(SEED)
+    assert asyncio.run(ts.check_numbers(T, products)) == (products, []) and asked == []
+
+
+def test_installations_down_is_a_503(monkeypatch):
+    import importlib
+    from nkz_platform_sdk import installations
+    fresh = importlib.reload(ts)  # the module function, not the fixture's stand-in
+
+    async def down(module_id, **kw):
+        raise installations.InstalledTenantsUnavailable("down")
+    monkeypatch.setattr(installations, "installed_tenants", down)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(fresh._cue_installed(T))
+    assert exc.value.status_code == 503 and exc.value.detail["code"] == "catalogue_unavailable"
+
+
+def test_unknown_installations_stop_before_writing(cue_installed):
+    cue_installed.error = HTTPException(status_code=503, detail={"code": "catalogue_unavailable"})
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(ts.check_numbers(T, ts.parse_products(SEED)))
+    assert exc.value.status_code == 503
+
+
+
+
+@pytest.mark.parametrize("status,body,expected", [
+    (404, {"error": "Producto ROPO no encontrado"}, (404, None)),
+    (404, "<html>not found</html>", (502, None)),
+    (200, {"numero_registro": "ES-00599"}, (200, "ES-00599")),
+])
+def test_only_cue_saying_so_makes_a_number_unknown(monkeypatch, status, body, expected):
+    class Resp:
+        status_code = status
+
+        def json(self):
+            if isinstance(body, dict):
+                return body
+            raise ValueError("not json")
+
+    class Client:
+        def __init__(self, timeout):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, headers):
+            return Resp()
+    monkeypatch.setattr(ts.httpx, "Client", Client)
+    assert ts._catalogue_answer(T, NUMBER) == expected
+
+
+def test_a_later_sowing_of_a_started_cycle_takes_its_own_link(monkeypatch):
+    from app.services import record as rec
+    # Removing the sowing moves no cycle (another sowing started it): only its own link can name the crop.
+    monkeypatch.setattr(rec, "resolve_crop_cycles", lambda parcel, crops, ops, at: SimpleNamespace(
+        cycles=[SimpleNamespace(crop_id=PLANNED["id"], start=1), SimpleNamespace(crop_id="other", start=1)]))
+    at = date(2026, 11, 20)
+    assert rec.sown_crop(P, [], [{**SOWN, "hasAgriCrop": {"object": PLANNED["id"]}}], DET, at) == PLANNED["id"]
+    assert rec.sown_crop(P, [], [{**SOWN, "refAgriCrop": PLANNED["id"]}], DET, at) == PLANNED["id"]
+    assert rec.sown_crop(P, [], [{**SOWN, "hasAgriCrop": "urn:ngsi-ld:AgriCrop:t:elsewhere"}], DET, at) is None
+    assert rec.sown_crop(P, [], [SOWN], DET, at) is None
+
+
+def test_uses_failing_leave_variety_and_reconcile_done(env, seed):
+    seed.use_fails = True
+    r = _post(_sow(client_id=CID, treatedSeed=SEED, variety="Califa"))
+    assert r.status_code == 503 and env["reconciled"] == [("tenant-a", P)]

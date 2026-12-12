@@ -112,15 +112,27 @@ def _catalogue_answer(tenant_id: str, number: str) -> tuple[int, Optional[str]]:
     headers = {"X-Tenant-ID": tenant_id, "X-Internal-Service-Secret": INTERNAL_SERVICE_SECRET}
     with httpx.Client(timeout=_CATALOGUE_TIMEOUT_S) as client:
         resp = client.get(url, headers=headers)
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if resp.status_code == 404 and not (isinstance(body, dict) and "error" in body):
+        return 502, None  # not cue saying it lacks the product (route missing, proxy): never «unknown»
     canonical = None
     if resp.status_code == 200:
-        try:
-            body = resp.json()
-        except ValueError:
-            body = None
         value = body.get("numero_registro") if isinstance(body, dict) else None
         canonical = value.strip() if isinstance(value, str) and value.strip() else None
     return resp.status_code, canonical
+
+
+async def _cue_installed(tenant_id: str) -> bool:
+    from nkz_platform_sdk.installations import InstalledTenantsUnavailable, installed_tenants
+    try:
+        installs = await installed_tenants("cue", timeout=_CATALOGUE_TIMEOUT_S)
+    except InstalledTenantsUnavailable as exc:
+        logger.warning("treated seed: installed tenants unavailable tenant=%s: %s", tenant_id, exc)
+        raise HTTPException(status_code=503, detail={"code": "catalogue_unavailable"})
+    return tenant_id in installs.enabled
 
 
 async def check_numbers(tenant_id: str, products: tuple[SeedProduct, ...]) -> tuple[tuple[SeedProduct, ...], list[str]]:
@@ -129,6 +141,10 @@ async def check_numbers(tenant_id: str, products: tuple[SeedProduct, ...]) -> tu
     Returns the products with each known number as the catalogue writes it (``es00599`` → ``ES-00599``: one
     product key, and cue finds it), and the numbers it does not have. Never a refusal (owner: accepted with a
     notice; cue shows it too); catalogue unreachable or failing → 503 ``catalogue_unavailable``."""
+    if not any(p.registry_number for p in products):
+        return products, []
+    if not await _cue_installed(tenant_id):
+        return products, []  # without CUE there is no catalogue to ask and no register to warn in
     unknown, out, keys = [], [], set()
     for product in products:
         if product.registry_number is None:
