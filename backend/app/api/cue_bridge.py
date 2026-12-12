@@ -11,7 +11,7 @@ from nkz_platform_sdk.crop_timeline import load_crop_data, local_today, normaliz
 from nkz_platform_sdk.installations import InstalledTenantsUnavailable, installed_tenants
 
 from .. import config
-from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET
+from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET, SEED_USE_OPERATION_TYPE
 from ..orion_ops import get_entity
 from ..services import spray_correction
 from ..services.cue_client import list_products
@@ -137,7 +137,7 @@ async def register_in_siex(operation_id: str, request: Request):
         raise HTTPException(404, f"Operation not found: {operation_id}")
 
     op_type = entity.get("operationType", {}).get("value", "")
-    if op_type not in ("spraying", "fertilization"):
+    if op_type not in ("spraying", "fertilization") and not is_seed_use(entity):
         raise HTTPException(400, f"SIEX registration only for spraying/fertilization, not {op_type}")
 
     resp = await _post_record(tenant_id, entity, get_entity, replace=False)
@@ -197,11 +197,27 @@ async def register_completed(tenant_id: str, operation_id: Optional[str]) -> Opt
     return outcome
 
 
+def is_seed_use(entity: Optional[dict]) -> bool:
+    """A use of treated seed: ``pesticide`` linked to its sowing (a bare ``pesticide`` is not one)."""
+    if not isinstance(entity, dict):
+        return False
+    op_type = entity.get("operationType")
+    op_type = op_type.get("value") if isinstance(op_type, dict) else op_type
+    return op_type == SEED_USE_OPERATION_TYPE and any(
+        k == "hasSowingOperation" or str(k).endswith("hasSowingOperation") for k in entity)
+
+
+def _treatment_record(entity: Optional[dict]) -> bool:
+    """What cue keeps as a treatment record (AgriPhytosanitary): a spraying or a use of treated seed."""
+    if not isinstance(entity, dict):
+        return False
+    return entity.get("operationType", {}).get("value") == "spraying" or is_seed_use(entity)
+
+
 def _completed_spraying_by(entity: Optional[dict], user_id: str) -> bool:
-    """A completed spraying this user recorded (``operator``) or completed (its modification log)."""
+    """A completed spraying (or use of treated seed) this user recorded (``operator``) or completed (its log)."""
     from .operations import _prop_val
-    if not entity or _prop_val(entity.get("operationType")) != "spraying" \
-            or _prop_val(entity.get("status")) != "completed":
+    if not _treatment_record(entity) or _prop_val(entity.get("status")) != "completed":
         return False
     if _prop_val(entity.get("operator")) == user_id:
         return True
@@ -214,8 +230,7 @@ def _completed_spraying_by(entity: Optional[dict], user_id: str) -> bool:
 async def _register_spraying(tenant_id: str, operation_id: str) -> Optional[dict]:
     from ..orion_ops import get_entity, update_entity_attrs
     entity = await asyncio.to_thread(get_entity, tenant_id, operation_id)
-    if not entity or entity.get("operationType", {}).get("value") != "spraying" \
-            or entity.get("status", {}).get("value") != "completed":
+    if not _treatment_record(entity) or entity.get("status", {}).get("value") != "completed":
         return None
     resp = await _post_record(tenant_id, entity, get_entity, replace=False)
     if resp.status_code in _CUE_REFUSALS:
@@ -247,7 +262,7 @@ async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: boo
         payload["reemplazar"] = True
         if reason:  # kept by CUE on the version this one replaces
             payload["motivo"], payload["usuario"] = reason, user
-    endpoint = f"{_CUE}/tratamientos" if op_type == "spraying" else f"{_CUE}/fertilizaciones"
+    endpoint = f"{_CUE}/tratamientos" if _treatment_record(entity) else f"{_CUE}/fertilizaciones"
     async with httpx.AsyncClient(timeout=10) as client:
         return await client.post(endpoint, json=payload, headers=_cue_headers(tenant_id))
 
@@ -648,6 +663,9 @@ def _build_siex_payload(entity: dict, zone=None) -> dict:
             "velocidad_viento": val("windSpeedAtApplication"),
             "observaciones": f"Auto-generado desde AgriParcelOperation {entity.get('id','')}",
         }
+    elif is_seed_use(entity):
+        # CUE builds the record of a use from the operation, its sowing and its product.
+        return {"operation_id": operation_urn, "parcela_id": parcela_id, "fecha": fecha}
     elif op_type == "fertilization":
         return {
             "operation_id": operation_urn,

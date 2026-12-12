@@ -30,6 +30,7 @@ from nkz_platform_sdk.orion import OrionClient
 from .. import config
 from ..config import REQUIRED_FIELDS
 from ..orion_ops import EntityAlreadyExists, create_operation
+from ..services import treated_seed
 from ..services.crop_cycles_writer import reconcile_parcel
 from ..services.record import RECORDABLE, CropNotStanding, current_cycle, match_record, standing_cycles, treated_crop
 from ..services.record_types import NEW_TYPES, RecordError, STAGE_ATTR, build_attrs, read_phenological_stage
@@ -140,6 +141,30 @@ def _duplicate(entity: dict, body: dict, day: date, op_type: str, tenant_id: str
         logger.warning("record: client_id reused with a body that differs from the stored record "
                        "tenant=%s entity=%s", tenant_id, entity.get("id"))
     return JSONResponse(status_code=200, content=view)
+
+
+async def _duplicate_sowing(client, stored: dict, body: dict, day: date, op_type: str, tenant_id: str,
+                            user_id: str, products) -> JSONResponse:
+    """A repeated sowing request finishes what the first one left: its uses of treated seed (idempotent)."""
+    answer = _duplicate(stored, body, day, op_type, tenant_id)
+    if op_type != "sowing" or not products:
+        return answer
+    content = json.loads(answer.body)
+    seed = []
+    if content["operation_type"] == "sowing" and content["parcel_id"] and content["date"]:
+        stamp = f"{content['date']}T12:00:00Z"
+        crop = await _treated_crop(client, tenant_id, content["parcel_id"], date.fromisoformat(content["date"]),
+                                   _today_or(content["date"]), None)
+        uses = await treated_seed.record_uses(
+            client, tenant_id, user_id, sowing_id=stored["id"], parcel_id=content["parcel_id"], stamp=stamp,
+            crop_id=crop, products=products)
+        seed = await treated_seed.register_uses(tenant_id, uses)
+    return JSONResponse(status_code=answer.status_code, content={**content, treated_seed.BODY_KEY: seed})
+
+
+def _today_or(day: str) -> date:
+    """``today`` for the crop resolver of a stored sowing: never before the sowing day."""
+    return max(date.fromisoformat(day), date.today())
 
 
 def _common(body: dict, tenant_id: str) -> str | None:
@@ -373,6 +398,14 @@ async def record_operation(request: Request, body: dict):
             _positive(field, body[field])
 
     entity_id = _common(body, tenant_id)
+    seed_products, seed_attrs = (), {}
+    if op_type == "sowing":
+        body = dict(body)
+        seed_products, seed_attrs = treated_seed.take(body)
+        if seed_products and not entity_id:
+            # Without it a retry would write a second sowing instead of finishing the uses of the first.
+            _unprocessable("client_id_required", "a sowing with treated seed needs a client_id")
+        await treated_seed.check_numbers(tenant_id, seed_products)
 
     parcel_urn = normalize_parcel_urn(str(body["parcel_id"]))
     client = _orion(tenant_id)
@@ -380,7 +413,7 @@ async def record_operation(request: Request, body: dict):
         if entity_id:
             stored = await _lookup(client, tenant_id, entity_id)
             if stored:
-                return _duplicate(stored, body, day, op_type, tenant_id)
+                return await _duplicate_sowing(client, stored, body, day, op_type, tenant_id, user_id, seed_products)
         parcel, crops, ops = await _crop_data(client, parcel_urn)
         match = match_record(parcel_urn, crops, ops, op_type, day, _today(parcel))
         if not match.ok:
@@ -404,6 +437,7 @@ async def record_operation(request: Request, body: dict):
         if op_type == "sowing":
             attrs["cropType"] = match.species
             attrs["variety"] = body.get("variety") or match.variety
+            attrs.update(seed_attrs)
         missing = [f for f in REQUIRED_FIELDS[stored_type] if attrs.get(f) in (None, "")]
         if missing:
             _unprocessable("missing_fields", f"missing: {', '.join(missing)}")
@@ -423,7 +457,7 @@ async def record_operation(request: Request, body: dict):
             if not stored:
                 raise HTTPException(status_code=503, detail={"code": "store_unavailable",
                                                              "detail": "entity exists but cannot be read"})
-            return _duplicate(stored, body, day, op_type, tenant_id)
+            return await _duplicate_sowing(client, stored, body, day, op_type, tenant_id, user_id, seed_products)
         except (RuntimeError, requests.RequestException) as exc:
             # Nothing was stored; a retry after a lost answer is refused as already_recorded.
             logger.error("record: write failed tenant=%s parcel=%s: %s", tenant_id, parcel_urn, exc)
@@ -431,6 +465,13 @@ async def record_operation(request: Request, body: dict):
         logger.info("record: %s tenant=%s parcel=%s crop=%s op=%s", op_type, tenant_id, parcel_urn,
                     match.crop_id, entity.get("id"))
 
+        seed = None
+        if seed_products:
+            # The crop the sowing landed on is the one a later spraying of it resolves to (cue joins on it).
+            uses = await treated_seed.record_uses(
+                client, tenant_id, user_id, sowing_id=entity["id"], parcel_id=parcel_urn, stamp=stamp,
+                crop_id=match.crop_id, products=seed_products)
+            seed = await treated_seed.register_uses(tenant_id, uses)
         if op_type == "sowing":
             await _sown_variety_to_crop(client, tenant_id, crops, match.crop_id, attrs["variety"])
 
@@ -446,7 +487,7 @@ async def record_operation(request: Request, body: dict):
                 "date": day.isoformat(), "duplicate": False, "crop_id": match.crop_id, "species": match.species,
                 "role": match.role, "campaign": match.campaign, "harvest_campaign": match.harvest_campaign,
                 "harvest_campaign_label": match.harvest_campaign_label,
-                "reconciled": reconciled}
+                "reconciled": reconciled, **({treated_seed.BODY_KEY: seed} if seed is not None else {})}
     finally:
         await client.close()
 
