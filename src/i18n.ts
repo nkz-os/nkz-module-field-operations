@@ -4,6 +4,27 @@ const NS = 'field-operations';
 
 const en = {
   retry: 'Retry',
+  seed: {
+    treated: 'Treated seed?',
+    product: 'Seed treatment product',
+    registryNumber: 'Registry number (MAPA)',
+    freeTextNotice: 'Without a registry number it is kept as free text; the CUE shows it with a notice.',
+    addProduct: '+ Add another product',
+    removeProduct: 'Remove product',
+    batch: 'Seed lot',
+    quantity: 'Seed sown (kg)',
+    retry: 'Save the treated seed again',
+    pendingRegistration: 'Treated seed: {{count}} use(s) not yet confirmed in the CUE.',
+    error: {
+      registry_number_unknown: 'Number {{number}} is not in the MAPA catalogue: correct it, or clear it to keep the product as free text.',
+      catalogue_unavailable: 'The MAPA catalogue cannot be checked now: nothing was saved, try again in a moment.',
+      treated_seed_not_saved: 'The sowing was saved, but not its treated seed: save it again.',
+      invalid_treated_seed: 'Check the treated seed products: each one needs a name.',
+      invalid_quantity: 'The kilograms of seed must be a number above zero.',
+      client_id_required: 'The form could not be identified: close it and open it again.',
+      notSupported: 'The server does not save treated seed yet: the sowing was saved without it. Tell your administrator.',
+    },
+  },
   title: 'Field Operations',
   loading: 'Loading...',
   refresh: 'Refresh',
@@ -481,6 +502,27 @@ const en = {
 };
 
 const es = {
+  seed: {
+    treated: '¿Semilla tratada?',
+    product: 'Producto del tratamiento de la semilla',
+    registryNumber: 'Nº de registro (MAPA)',
+    freeTextNotice: 'Sin nº de registro se guarda como texto libre; el CUE lo muestra con un aviso.',
+    addProduct: '+ Añadir otro producto',
+    removeProduct: 'Quitar producto',
+    batch: 'Lote de la semilla',
+    quantity: 'Semilla sembrada (kg)',
+    retry: 'Guardar otra vez la semilla tratada',
+    pendingRegistration: 'Semilla tratada: {{count}} uso(s) aún sin confirmar en el CUE.',
+    error: {
+      registry_number_unknown: 'El nº {{number}} no está en el catálogo del MAPA: corrígelo, o bórralo para guardar el producto como texto libre.',
+      catalogue_unavailable: 'Ahora no se puede consultar el catálogo del MAPA: no se ha guardado nada, inténtalo en un momento.',
+      treated_seed_not_saved: 'La siembra se guardó, pero no su semilla tratada: guárdala otra vez.',
+      invalid_treated_seed: 'Revisa los productos de la semilla tratada: cada uno necesita un nombre.',
+      invalid_quantity: 'Los kilos de semilla tienen que ser un número mayor que cero.',
+      client_id_required: 'No se pudo identificar el formulario: ciérralo y ábrelo de nuevo.',
+      notSupported: 'El servidor aún no guarda la semilla tratada: la siembra se guardó sin ella. Avisa al administrador.',
+    },
+  },
   retry: 'Reintentar',
   title: 'Operaciones de Campo',
   loading: 'Cargando...',

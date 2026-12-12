@@ -40,6 +40,8 @@ import {
   type SensorConflict, type SensorOverlap,
 } from '../lib/duplicateWarning';
 import type { Operation } from './OperationCard';
+import { TreatedSeedFields } from './TreatedSeedFields';
+import { EMPTY_SEED, seedBody, seedErrorKey, seedOutcome, seedReady, type TreatedSeedForm } from '../lib/treatedSeed';
 
 interface OperationDetailProps {
   operation: Operation;
@@ -518,6 +520,9 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
   const [siexSaving, setSiexSaving]             = useState(false);
   const [registration, setRegistration]         = useState<RegistrationOutcome | null>(null);
   const [actionError, setActionError]           = useState<string | null>(null);
+  const [seed, setSeed]                         = useState<TreatedSeedForm>(EMPTY_SEED);
+  // The sowing was completed but its uses of treated seed were not saved: what to send again.
+  const [seedRetry, setSeedRetry]               = useState<unknown[] | null>(null);
   const today                                   = localDay();
   const [completedOn, setCompletedOn]           = useState<string>(today);
   const [sensorMode, setSensorMode]             = useState<'correct' | 'revoke' | null>(null);
@@ -612,6 +617,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
       }
       payload = prepared.body;
     }
+    if (opType === 'sowing') payload = { ...payload, ...seedBody(seed) };
     setSaving(true);
     setActionError(null);
     setSensorConflict(null);
@@ -636,16 +642,60 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
         }
         const dateKey = typeof detail === 'object' ? dateErrorKey(detail?.code) : null;
         if (dateKey) throw new Error(t(dateKey));
+        const seedKey = typeof detail === 'object' ? seedErrorKey(detail?.code) : null;
+        if (seedKey) {
+          if (detail?.code === 'treated_seed_not_saved') {
+            setSeedRetry(completeBody.treatedSeed as unknown[]);
+            onSaved();  // the sowing itself is completed
+          }
+          throw new Error(t(seedKey, { number: detail?.registryNumber ?? '' }));
+        }
         const sprayKey = typeof detail === 'object' ? sprayErrorKey(detail?.code) : null;
         if (sprayKey) throw new Error(t(sprayKey));
         throw new Error(
           typeof detail === 'string' ? detail : (detail?.detail ?? `HTTP ${resp.status}`),
         );
       }
-      const outcome = opType === 'spraying' ? registrationOf(await resp.json().catch(() => null)) : null;
+      const answer = await resp.json().catch(() => null);
+      const outcome = opType === 'spraying' ? registrationOf(answer) : null;
+      const uses = seedOutcome(completeBody, answer);
+      if (uses.missing || uses.pending) {
+        onSaved();
+        setActionError(uses.missing ? t('seed.error.notSupported') : t('seed.pendingRegistration', { count: uses.pending }));
+        return;
+      }
       onSaved();
       if (outcome) setRegistration(outcome);  // the result takes the place of this detail until it is closed
       else onClose();
+    } catch (e) {
+      setActionError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSeedRetry() {
+    if (!seedRetry) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const resp = await fetch(
+        `${API_BASE}/operations/${encodeURIComponent(operation.id)}/treated-seed`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ treatedSeed: seedRetry }),
+        }
+      );
+      const answer = await resp.json().catch(() => null);
+      if (!resp.ok) {
+        const key = seedErrorKey(answer?.detail?.code);
+        throw new Error(key ? t(key, { number: answer?.detail?.registryNumber ?? '' }) : `HTTP ${resp.status}`);
+      }
+      setSeedRetry(null);
+      onSaved();
+      onClose();
     } catch (e) {
       setActionError(String(e));
     } finally {
@@ -886,6 +936,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
                 <p id="operation-in-progress" className="text-sm text-nkz-text-muted italic mb-3">{t('inProgress.hint')}</p>
               )}
               {canEdit ? (
+            <>
             <FormFields
               operationType={opType}
               form={form}
@@ -897,6 +948,12 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
               day={completedOn}
               stored={storedSprayInputs(operation as unknown as Record<string, unknown>)}
             />
+            {opType === 'sowing' && (
+              <div className="mt-3">
+                <TreatedSeedFields id="complete-seed" value={seed} onChange={setSeed} />
+              </div>
+            )}
+            </>
               ) : (
                 <>
                   <p className="text-sm text-nkz-text-muted italic">
@@ -1121,10 +1178,21 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
             {sprayMissing.length > 0 && (
               <span id="spray-missing" className="text-xs text-nkz-warning-strong">{t('sprayLegal.missing')}</span>
             )}
+            {seedRetry && (
+              <button
+                id="operation-seed-retry-btn"
+                onClick={() => void handleSeedRetry()}
+                disabled={saving}
+                className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
+              >
+                {t('seed.retry')}
+              </button>
+            )}
             <button
               id="operation-complete-btn"
               onClick={() => handleComplete()}
-              disabled={saving || sprayMissing.length > 0 || (sprayEditable && standing.loading)}
+              disabled={saving || sprayMissing.length > 0 || (sprayEditable && standing.loading)
+                || (opType === 'sowing' && !seedReady(seed))}
               className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
             >
               {saving ? t('saving') : t('form.complete')}

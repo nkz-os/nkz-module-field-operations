@@ -6,6 +6,8 @@ import { INITIAL_STEP, monitoringStep, type MonitoringAction, type MonitoringSte
 import { API_ORIGIN } from '../lib/apiOrigin';
 import { useVarietyCatalog, withCanonicalVariety, type VarietyEntry } from '../lib/varietyCatalog';
 import { VarietyField } from './VarietyField';
+import { TreatedSeedFields } from './TreatedSeedFields';
+import { EMPTY_SEED, seedBody, seedErrorKey, seedOutcome, seedReady, type TreatedSeedForm } from '../lib/treatedSeed';
 import {
   bearerHeaders, buildRecordBody, canSubmit, cropLabel, cropNamesFromFarm, errorKey, selectTarget, targetsFor,
   type ParcelView, type RecordForm, type RecordKind, type RecordTarget,
@@ -38,6 +40,9 @@ export interface RecordFormViewProps {
   onRetry: () => void;
   /** Catalog names of the chosen crop (sowing); [] keeps the variety a plain text field. */
   varietyEntries?: VarietyEntry[];
+  /** Treated seed of a sowing; absent: the block is not shown. */
+  seed?: TreatedSeedForm;
+  onSeedChange?: (seed: TreatedSeedForm) => void;
 }
 
 export function targetLabel(t: (k: string, o?: Record<string, unknown>) => string, target: RecordTarget,
@@ -106,6 +111,9 @@ export function RecordFormView(p: RecordFormViewProps) {
                 <option value="conventional">{t('fields.conventionalSowing')}</option>
               </select>
             </label>
+            {p.seed && p.onSeedChange && (
+              <TreatedSeedFields id="record-seed" value={p.seed} onChange={p.onSeedChange} />
+            )}
           </>
         ) : uprooting ? null : (
           <label className="block">
@@ -118,7 +126,8 @@ export function RecordFormView(p: RecordFormViewProps) {
       </div>
     );
   }
-  const ready = !p.loading && !p.loadError && !p.saving && p.targets.length > 0 && canSubmit(p.kind, p.form);
+  const ready = !p.loading && !p.loadError && !p.saving && p.targets.length > 0 && canSubmit(p.kind, p.form)
+    && (!sowing || !p.seed || seedReady(p.seed));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={p.onClose}>
@@ -159,6 +168,9 @@ const RecordOperationModal: React.FC<Props> = ({ kind, onClose, onRecorded }) =>
   const [form, setForm] = useState<RecordForm>({ ...EMPTY, date: localToday() });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [seed, setSeed] = useState<TreatedSeedForm>(EMPTY_SEED);
+  // One id per open form: sending again after a partial failure finishes the same sowing, never a second one.
+  const clientId = useRef<string>(globalThis.crypto.randomUUID());
   const { user } = useAuth();
   const sowingCrop = kind === 'sowing' ? targets.find((x) => x.cropId === form.cropId)?.species ?? null : null;
   const varietyEntries = useVarietyCatalog(sowingCrop);
@@ -199,20 +211,35 @@ const RecordOperationModal: React.FC<Props> = ({ kind, onClose, onRecorded }) =>
     setSaving(true);
     setError(null);
     try {
+      const seedPart = kind === 'sowing' ? seedBody(seed) : {};
+      const sent: Record<string, unknown> = {
+        ...buildRecordBody(kind, withCanonicalVariety(form, varietyEntries)), ...seedPart,
+        ...('treatedSeed' in seedPart ? { client_id: clientId.current } : {}),
+      };
       const resp = await fetch(`${API_BASE}/operations/record`, {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildRecordBody(kind, withCanonicalVariety(form, varietyEntries))),
+        body: JSON.stringify(sent),
       });
       const data = await resp.json().catch(() => ({}));
-      if (resp.status !== 201) {
-        setError(t(errorKey(data?.detail?.code), { detail: data?.detail?.detail ?? '' }));
+      // 200: the same form sent again (client_id) after its uses of treated seed failed.
+      if (resp.status !== 201 && !(resp.status === 200 && sent.client_id)) {
+        const code = data?.detail?.code;
+        const seedKey = seedErrorKey(code);
+        setError(seedKey ? t(seedKey, { number: data?.detail?.registryNumber ?? '' })
+          : t(errorKey(code), { detail: data?.detail?.detail ?? '' }));
+        return;
+      }
+      const uses = seedOutcome(sent, data);
+      if (uses.missing) {
+        setError(t('seed.error.notSupported'));
         return;
       }
       const target = targets.find((x) => x.cropId === data.crop_id);
       const crop = target ? targetLabel(t, target, names, false) : (data.species ?? '');
       const message = kind === 'harvesting' && data.harvest_campaign
         ? t('record.successHarvestCampaign', { crop, campaign: data.harvest_campaign })
-        : t(kind === 'sowing' ? 'record.successSowing' : kind === 'uprooting' ? 'record.successUprooting' : 'record.successHarvest', { crop });
+        : t(kind === 'sowing' ? 'record.successSowing' : kind === 'uprooting' ? 'record.successUprooting' : 'record.successHarvest', { crop })
+          + (uses.pending ? ` ${t('seed.pendingRegistration', { count: uses.pending })}` : '');
       // Sowing only: offer satellite monitoring. Any failure or delay beyond the 5 s check carries on as before.
       const parcelId = (data.parcel_id as string | undefined) ?? target?.parcelId ?? form.parcelId;
       dispatch({ type: 'recorded', message, parcelId });
@@ -242,6 +269,7 @@ const RecordOperationModal: React.FC<Props> = ({ kind, onClose, onRecorded }) =>
   return (
     <RecordFormView kind={kind} loading={loading} loadError={loadError} targets={targets} names={names}
       form={form} today={localToday()} saving={saving} error={error} onChange={setForm} varietyEntries={varietyEntries}
+      seed={kind === 'sowing' ? seed : undefined} onSeedChange={setSeed}
       onSubmit={() => void submit()} onClose={() => (stepRef.current.phase === 'checking' ? dispatch({ type: 'close' }) : onClose())} onRetry={() => void load()} />
   );
 };
