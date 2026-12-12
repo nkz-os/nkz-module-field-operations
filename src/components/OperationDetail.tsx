@@ -962,7 +962,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
               stored={storedSprayInputs(operation as unknown as Record<string, unknown>)}
             />
             {opType === 'sowing' && (
-              <div className="mt-3">
+              <div className="mt-4">
                 <TreatedSeedFields id="complete-seed" value={seed} onChange={setSeed} />
               </div>
             )}
