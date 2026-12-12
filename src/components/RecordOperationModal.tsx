@@ -228,6 +228,11 @@ const RecordOperationModal: React.FC<Props> = ({ kind, onClose, onRecorded }) =>
         setError(seedKey ? t(seedKey) : t(errorKey(code), { detail: data?.detail?.detail ?? '' }));
         return;
       }
+      if (resp.status === 200 && data?.date !== sent.date) {
+        // The same form, already saved on another day: the changes made after the failure were not applied.
+        setError(t('seed.error.changedAfterSave', { date: data?.date ?? '' }));
+        return;
+      }
       const uses = seedOutcome(sent, data);
       if (uses.missing) {
         setError(t('seed.error.notSupported'));

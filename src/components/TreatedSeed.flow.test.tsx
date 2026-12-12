@@ -14,6 +14,7 @@ vi.mock('@nekazari/sdk', () => {
 import RecordOperationModal from './RecordOperationModal';
 import OperationDetail from './OperationDetail';
 import { normalizeOperation } from '../lib/normalizeOperation';
+import { localToday as localDay } from './RecordOperationModal';
 
 const PARCEL = 'urn:ngsi-ld:AgriParcel:acme:p1';
 const SOWING = 'urn:ngsi-ld:AgriParcelOperation:acme:s1';
@@ -92,6 +93,7 @@ describe('record a sowing with treated seed', () => {
 
   it('a failed first send, sent again with the same client_id, ends as a success', async () => {
     const ok = { operation_id: SOWING, operation_type: 'sowing', parcel_id: PARCEL, crop_id: 'c1', duplicate: true,
+      date: localDay(),
       treatedSeed: { uses: [{ operation_id: `${SOWING}-seed-es-00599`, registration: { status: 'registered' } }],
         notInCatalogue: [] } };
     answers['/operations/record'] = [json({ detail: { code: 'treated_seed_not_saved', operation_id: SOWING } }, 503),
@@ -108,6 +110,17 @@ describe('record a sowing with treated seed', () => {
     await settle();
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(onRecorded).toHaveBeenCalledWith(expect.stringContaining('record.successSowing'));
+  });
+
+  it('a resend after the date changed is not reported as the new record', async () => {
+    answers['/operations/record'] = [json({ detail: { code: 'treated_seed_not_saved' } }, 503),
+      json({ operation_id: SOWING, parcel_id: PARCEL, crop_id: null, date: '2026-11-01', duplicate: true,
+        treatedSeed: { uses: [], notInCatalogue: [] } }, 200)];
+    const onRecorded = await open();
+    await click('record-submit');
+    await click('record-submit');
+    expect(host.textContent).toContain('seed.error.changedAfterSave');
+    expect(onRecorded).not.toHaveBeenCalled();
   });
 
   it('an answer that drops the treated seed (older server) is an error, not a success', async () => {
@@ -172,10 +185,20 @@ describe('complete a planned sowing with treated seed', () => {
 
   it('a server without the route says so and never closes as if saved', async () => {
     answers[completed] = [json({})];
+    answers[added] = [json({ detail: 'Not Found' }, 404)];
     const { onClose } = await open();
     await click('operation-complete-btn');
     expect(host.textContent).toContain('seed.error.notSupported');
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('a missing operation says so, not «server too old»', async () => {
+    answers[completed] = [json({})];
+    answers[added] = [json({ detail: 'Operation not found: x' }, 404)];
+    await open();
+    await click('operation-complete-btn');
+    expect(host.textContent).toContain('Operation not found: x');
+    expect(host.textContent).not.toContain('seed.error.notSupported');
   });
 
   it('a number kept with a notice is shown before closing', async () => {

@@ -691,8 +691,10 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
       );
       const answer = await resp.json().catch(() => null);
       if (resp.status === 404 && !answer?.detail?.code) {
+        // The framework's own «Not Found»: a server without the route. Any other text: say what it says.
         setSeedRetry(null);
-        setActionError(t('seed.error.notSupported'));
+        const detail = answer?.detail;
+        setActionError(detail === 'Not Found' || typeof detail !== 'string' ? t('seed.error.notSupported') : detail);
         return;
       }
       if (!resp.ok) {
