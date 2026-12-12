@@ -37,7 +37,8 @@ describe('RecordFormView', () => {
       sowingMethod: '', harvestedWeight: '' };
     const seed = { treated: true, products: [{ productName: '', productRegistryRef: '' }], batch: '', quantity: '' };
     expect(view({ form, seed, onSeedChange: () => {} })).toMatch(/id="record-submit"[^>]*\sdisabled=""/);
-    const named = { ...seed, products: [{ productName: 'A', productRegistryRef: '' }] };
+    const named = { ...seed, batch: 'L-7', quantity: '90', products: [{ productName: 'A', productRegistryRef: '' }] };
+    expect(view({ form, seed: { ...named, batch: '' }, onSeedChange: () => {} })).toMatch(/id="record-submit"[^>]*\sdisabled=""/);
     expect(view({ form, seed: named, onSeedChange: () => {} })).not.toMatch(/id="record-submit"[^>]*\sdisabled=""/);
   });
   it('sowing: crop list with the crop name, date capped at today, sowing fields', () => {

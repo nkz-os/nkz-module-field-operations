@@ -7,7 +7,7 @@ import { API_ORIGIN } from '../lib/apiOrigin';
 import { useVarietyCatalog, withCanonicalVariety, type VarietyEntry } from '../lib/varietyCatalog';
 import { VarietyField } from './VarietyField';
 import { TreatedSeedFields } from './TreatedSeedFields';
-import { EMPTY_SEED, seedBody, seedErrorKey, seedOutcome, seedReady, type TreatedSeedForm } from '../lib/treatedSeed';
+import { EMPTY_SEED, seedBody, seedErrorKey, seedNotices, seedOutcome, seedReady, type TreatedSeedForm } from '../lib/treatedSeed';
 import {
   bearerHeaders, buildRecordBody, canSubmit, cropLabel, cropNamesFromFarm, errorKey, selectTarget, targetsFor,
   type ParcelView, type RecordForm, type RecordKind, type RecordTarget,
@@ -225,8 +225,7 @@ const RecordOperationModal: React.FC<Props> = ({ kind, onClose, onRecorded }) =>
       if (resp.status !== 201 && !(resp.status === 200 && sent.client_id)) {
         const code = data?.detail?.code;
         const seedKey = seedErrorKey(code);
-        setError(seedKey ? t(seedKey, { number: data?.detail?.registryNumber ?? '' })
-          : t(errorKey(code), { detail: data?.detail?.detail ?? '' }));
+        setError(seedKey ? t(seedKey) : t(errorKey(code), { detail: data?.detail?.detail ?? '' }));
         return;
       }
       const uses = seedOutcome(sent, data);
@@ -239,7 +238,7 @@ const RecordOperationModal: React.FC<Props> = ({ kind, onClose, onRecorded }) =>
       const message = kind === 'harvesting' && data.harvest_campaign
         ? t('record.successHarvestCampaign', { crop, campaign: data.harvest_campaign })
         : t(kind === 'sowing' ? 'record.successSowing' : kind === 'uprooting' ? 'record.successUprooting' : 'record.successHarvest', { crop })
-          + (uses.pending ? ` ${t('seed.pendingRegistration', { count: uses.pending })}` : '');
+          + seedNotices(uses).map((n) => ` ${t(n.key, n.options)}`).join('');
       // Sowing only: offer satellite monitoring. Any failure or delay beyond the 5 s check carries on as before.
       const parcelId = (data.parcel_id as string | undefined) ?? target?.parcelId ?? form.parcelId;
       dispatch({ type: 'recorded', message, parcelId });

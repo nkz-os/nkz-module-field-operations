@@ -41,7 +41,9 @@ import {
 } from '../lib/duplicateWarning';
 import type { Operation } from './OperationCard';
 import { TreatedSeedFields } from './TreatedSeedFields';
-import { EMPTY_SEED, seedBody, seedErrorKey, seedOutcome, seedReady, type TreatedSeedForm } from '../lib/treatedSeed';
+import {
+  EMPTY_SEED, seedErrorKey, seedNotices, seedOutcome, seedProducts, seedReady, seedSowingAttrs, type TreatedSeedForm,
+} from '../lib/treatedSeed';
 
 interface OperationDetailProps {
   operation: Operation;
@@ -617,7 +619,8 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
       }
       payload = prepared.body;
     }
-    if (opType === 'sowing') payload = { ...payload, ...seedBody(seed) };
+    // Lot and kg go with the completion; the products are added once the sowing is completed.
+    if (opType === 'sowing') payload = { ...payload, ...seedSowingAttrs(seed) };
     setSaving(true);
     setActionError(null);
     setSensorConflict(null);
@@ -643,13 +646,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
         const dateKey = typeof detail === 'object' ? dateErrorKey(detail?.code) : null;
         if (dateKey) throw new Error(t(dateKey));
         const seedKey = typeof detail === 'object' ? seedErrorKey(detail?.code) : null;
-        if (seedKey) {
-          if (detail?.code === 'treated_seed_not_saved') {
-            setSeedRetry(completeBody.treatedSeed as unknown[]);
-            onSaved();  // the sowing itself is completed
-          }
-          throw new Error(t(seedKey, { number: detail?.registryNumber ?? '' }));
-        }
+        if (seedKey) throw new Error(t(seedKey));
         const sprayKey = typeof detail === 'object' ? sprayErrorKey(detail?.code) : null;
         if (sprayKey) throw new Error(t(sprayKey));
         throw new Error(
@@ -658,10 +655,10 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
       }
       const answer = await resp.json().catch(() => null);
       const outcome = opType === 'spraying' ? registrationOf(answer) : null;
-      const uses = seedOutcome(completeBody, answer);
-      if (uses.missing || uses.pending) {
-        onSaved();
-        setActionError(uses.missing ? t('seed.error.notSupported') : t('seed.pendingRegistration', { count: uses.pending }));
+      const products = opType === 'sowing' ? seedProducts(seed) : {};
+      if ('treatedSeed' in products) {
+        onSaved();  // the sowing is completed; its treated seed follows
+        await addTreatedSeed(products.treatedSeed as unknown[]);
         return;
       }
       onSaved();
@@ -674,30 +671,46 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
     }
   }
 
-  async function handleSeedRetry() {
-    if (!seedRetry) return;
+  /**
+   * Add the treated seed of the sowing just completed (only adds). On any failure the sowing stays completed
+   * and the retry button sends the same products again; a server without the route (404) says so.
+   */
+  async function addTreatedSeed(products: unknown[]) {
     setSaving(true);
     setActionError(null);
     try {
+      const sent = { treatedSeed: products };
       const resp = await fetch(
         `${API_BASE}/operations/${encodeURIComponent(operation.id)}/treated-seed`,
         {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ treatedSeed: seedRetry }),
+          body: JSON.stringify(sent),
         }
       );
       const answer = await resp.json().catch(() => null);
+      if (resp.status === 404 && !answer?.detail?.code) {
+        setSeedRetry(null);
+        setActionError(t('seed.error.notSupported'));
+        return;
+      }
       if (!resp.ok) {
+        setSeedRetry(products);
         const key = seedErrorKey(answer?.detail?.code);
-        throw new Error(key ? t(key, { number: answer?.detail?.registryNumber ?? '' }) : `HTTP ${resp.status}`);
+        setActionError(key ? t(key) : t('seed.error.treated_seed_not_saved'));
+        return;
       }
       setSeedRetry(null);
-      onSaved();
+      const notices = seedNotices(seedOutcome(sent, answer));
+      if (notices.length) {
+        setActionError(notices.map((n) => t(n.key, n.options)).join(' '));
+        return;
+      }
       onClose();
-    } catch (e) {
-      setActionError(String(e));
+    } catch {
+      setSeedRetry(products);
+      setActionError(t('seed.error.treated_seed_not_saved'));
     } finally {
       setSaving(false);
     }
@@ -1128,6 +1141,18 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
               {actionError}
             </div>
           )}
+          {seedRetry && (
+            <div className="mx-4 mb-4 flex justify-end">
+              <button
+                id="operation-seed-retry-btn"
+                onClick={() => void addTreatedSeed(seedRetry)}
+                disabled={saving}
+                className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
+              >
+                {t('seed.retry')}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Footer of a planned operation: when it is planned, and the start */}
@@ -1177,16 +1202,6 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
             </button>
             {sprayMissing.length > 0 && (
               <span id="spray-missing" className="text-xs text-nkz-warning-strong">{t('sprayLegal.missing')}</span>
-            )}
-            {seedRetry && (
-              <button
-                id="operation-seed-retry-btn"
-                onClick={() => void handleSeedRetry()}
-                disabled={saving}
-                className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
-              >
-                {t('seed.retry')}
-              </button>
             )}
             <button
               id="operation-complete-btn"
