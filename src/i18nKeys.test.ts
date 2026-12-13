@@ -117,3 +117,12 @@ describe('parcel and table strings', () => {
     });
   }
 });
+
+describe('treated seed strings', () => {
+  const en = keys((resources.en as Record<string, unknown>).seed).sort();
+  it('en has the treated seed keys', () => expect(en.length).toBeGreaterThan(15));
+  it('es has every treated seed key of en', () => {
+    const spanish = (resources as Record<string, Record<string, unknown>>)['es'];
+    expect(keys(spanish.seed).sort()).toEqual(en);
+  });
+});

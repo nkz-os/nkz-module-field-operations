@@ -20,6 +20,27 @@ const view = (over: Partial<RecordFormViewProps>) => renderToStaticMarkup(
     onRetry={() => {}} {...over} />);
 
 describe('RecordFormView', () => {
+  it('sowing: treated seed asks products, number, lot and kg only when ticked', () => {
+    const seed = { treated: false, products: [{ productName: '', productRegistryRef: '' }], batch: '', quantity: '' };
+    const off = view({ seed, onSeedChange: () => {} });
+    expect(off).toContain('seed.treated');
+    expect(off).not.toContain('seed.batch');
+    const on = view({ seed: { ...seed, treated: true, products: [{ productName: 'Casera', productRegistryRef: '' }] },
+      onSeedChange: () => {} });
+    for (const k of ['seed.product', 'seed.registryNumber', 'seed.batch', 'seed.quantity', 'seed.freeTextNotice']) {
+      expect(on).toContain(k);
+    }
+    expect(view({ kind: 'harvesting', seed, onSeedChange: () => {} })).not.toContain('seed.treated');
+  });
+  it('sowing: a ticked treated seed without a product keeps submit disabled', () => {
+    const form = { parcelId: 'p', cropId: 'c1', date: '2026-11-20', variety: '', seedingRate: '180',
+      sowingMethod: '', harvestedWeight: '' };
+    const seed = { treated: true, products: [{ productName: '', productRegistryRef: '' }], batch: '', quantity: '' };
+    expect(view({ form, seed, onSeedChange: () => {} })).toMatch(/id="record-submit"[^>]*\sdisabled=""/);
+    const named = { ...seed, batch: 'L-7', quantity: '90', products: [{ productName: 'A', productRegistryRef: '' }] };
+    expect(view({ form, seed: { ...named, batch: '' }, onSeedChange: () => {} })).toMatch(/id="record-submit"[^>]*\sdisabled=""/);
+    expect(view({ form, seed: named, onSeedChange: () => {} })).not.toMatch(/id="record-submit"[^>]*\sdisabled=""/);
+  });
   it('sowing: crop list with the crop name, date capped at today, sowing fields', () => {
     const h = view({});
     expect(h).toContain('record.titleSowing');

@@ -21,6 +21,10 @@ VALID_OPERATION_TYPES = [
     "sowing", "irrigation", "fertilization", "spraying", "tillage",
     "harvesting", "haymaking", "baling", "scouting",
 ]
+# Written by the platform only, never created by a user: a use of treated seed (one per product, linked to
+# its sowing through hasSowingOperation). `pesticide` is the official operationType value.
+SEED_USE_OPERATION_TYPE = "pesticide"
+INTERNAL_OPERATION_TYPES = [SEED_USE_OPERATION_TYPE]
 # in_progress and ended are written by route guidance on the same operations.
 VALID_STATUSES = ["planned", "issued", "incomplete", "in_progress", "ended", "completed", "needs_review", "cancelled"]
 

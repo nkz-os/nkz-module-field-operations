@@ -141,6 +141,25 @@ def standing_cycles(parcel_urn: str, crops: list[dict], ops: list[dict], day: da
     return standing
 
 
+def sown_crop(parcel_urn: str, crops: list[dict], ops: list[dict], sowing_id: str, at: date) -> str | None:
+    """The cycle a stored sowing opened or joined: the one whose start moves (or that appears) with it, as
+    match_record finds it before writing. None when no cycle or several move."""
+    with_it = resolve_crop_cycles(parcel_urn, crops, ops, at)
+    without = {cy.crop_id: cy for cy in resolve_crop_cycles(
+        parcel_urn, crops, [o for o in ops if o.get("id") != sowing_id], at).cycles}
+    moved = [cy.crop_id for cy in with_it.cycles if cy.crop_id not in without or cy.start != without[cy.crop_id].start]
+    if len(moved) == 1:
+        return moved[0]
+    if moved:
+        return None
+    # A later sowing of a cycle another one already started (completed plan, work order): its own link,
+    # when it names a cycle of the parcel.
+    sowing = next((o for o in ops if o.get("id") == sowing_id), {})
+    link = sowing.get("hasAgriCrop") or sowing.get("refAgriCrop")
+    link = link.get("object") if isinstance(link, dict) else link
+    return link if link in {cy.crop_id for cy in with_it.cycles} else None
+
+
 class CropNotStanding(ValueError):
     """The crop the user chose is not one of the cycles standing on the day of the operation."""
 

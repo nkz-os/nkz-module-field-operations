@@ -41,6 +41,18 @@ describe('OperationDetail completion form', () => {
   });
 });
 
+describe('OperationDetail sowing completion', () => {
+  it('asks whether the seed was treated; other types never do', () => {
+    expect(html('sowing')).toContain('id="complete-seed-treated"');
+    for (const type of ['spraying', 'tillage', 'harvesting']) expect(html(type)).not.toContain('seed.treated');
+  });
+  it('a completed sowing shows no treated-seed form', () => {
+    const h = renderToStaticMarkup(<OperationDetail parcel="North field"
+      operation={{ ...op('sowing'), status: { value: 'completed' } }} onClose={() => {}} onSaved={() => {}} />);
+    expect(h).not.toContain('seed.treated');
+  });
+});
+
 describe('OperationDetail of work started under guidance', () => {
   const page = (status: string) => renderToStaticMarkup(<OperationDetail parcel="North field"
     operation={{ ...op('spraying'), status: { value: status } }} onClose={() => {}} onSaved={() => {}} />);

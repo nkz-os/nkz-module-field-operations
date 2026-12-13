@@ -9,7 +9,7 @@ from typing import Any, Optional
 import requests
 from nkz_platform_sdk import SyncOrionClient
 
-from .config import VALID_OPERATION_TYPES
+from .config import INTERNAL_OPERATION_TYPES, SEED_USE_OPERATION_TYPE, VALID_OPERATION_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ def create_operation(
 ) -> dict:
     """Create an AgriParcelOperation. ``status="completed"`` records one that already
     happened (with its own startedAt/endedAt), as the UI's record form does."""
-    if operation_type not in VALID_OPERATION_TYPES:
+    if operation_type not in VALID_OPERATION_TYPES and operation_type not in INTERNAL_OPERATION_TYPES:
         raise ValueError(f"Invalid operationType: {operation_type}")
 
     entity_id = entity_id or _build_operation_id(tenant_id)
@@ -71,6 +71,11 @@ def create_operation(
 
     if extra_attrs.get("crop_id"):
         entity["hasAgriCrop"] = {"type": "Relationship", "object": extra_attrs.pop("crop_id")}
+    # A use of treated seed: its sowing and its plant protection product.
+    if extra_attrs.get("sowing_id"):
+        entity["hasSowingOperation"] = {"type": "Relationship", "object": extra_attrs.pop("sowing_id")}
+    if extra_attrs.get("product_type_id"):
+        entity["hasAgriProductType"] = {"type": "Relationship", "object": extra_attrs.pop("product_type_id")}
     if extra_attrs.get("operator_ref"):
         # The applicator (CUE master reference); not the user who records, which stays in `operator`.
         entity["hasOperator"] = {"type": "Relationship", "object": extra_attrs.pop("operator_ref")}
@@ -86,7 +91,7 @@ def create_operation(
         entity["externalRef"] = {"type": "Property", "value": extra_attrs.pop("external_ref")}
 
     for key, value in extra_attrs.items():
-        if key in ("startedAt", "endedAt"):
+        if key in ("startedAt", "endedAt", "plannedStartAt", "plannedEndAt"):
             entity[key] = {"type": "Property", "value": {"@type": "DateTime", "@value": value}}
         elif isinstance(value, dict) and "unitCode" in value:
             entity[key] = {"type": "Property", "value": value["value"], "unitCode": value["unitCode"]}
@@ -201,6 +206,9 @@ def enrich_from_isobus(tenant_id: str, operation_id: str, isobus_data: dict) -> 
     return update
 
 
+SEED_USES_EXCLUDED = f'(operationType!="{SEED_USE_OPERATION_TYPE}"|!hasSowingOperation)'
+
+
 def query_operations(
     tenant_id: str,
     parcel_id: Optional[str] = None,
@@ -220,6 +228,9 @@ def query_operations(
         q_parts.append(f'status=="{status}"')
     if work_order:
         q_parts.append(f'workOrder=="{work_order}"')
+    # A use of treated seed belongs to its sowing: never listed as an operation of its own. In the query, so
+    # paging stays exact (harvests also link a sowing: only the pesticide ones go).
+    q_parts.append(SEED_USES_EXCLUDED)
 
     client = _get_client(tenant_id)
 
