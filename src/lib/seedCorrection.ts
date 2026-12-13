@@ -73,7 +73,9 @@ export function seedCorrectionOutcome(status: number, body: unknown): SeedCorrec
   const uses = (Array.isArray(b.uses) ? b.uses : []) as Step[];
   const sprayings = (Array.isArray(b.sprayings) ? b.sprayings : []) as Step[];
   const changed = Array.isArray(b.changed) && b.changed.length > 0;
-  if (!changed && uses.length === 0 && sprayings.length === 0) {
+  // A repeat asks CUE again about every record and gets «unchanged» back: that is not a change.
+  const acted = (st: Step) => st.cue !== 'unchanged' && !(st.cue === undefined && st.action === 'rebuilt');
+  if (!changed && !uses.some(acted) && !sprayings.some(acted)) {
     return { tone: 'success', keys: [{ key: 'seedCorrection.done.nothingToDo' }] };
   }
   const keys: SeedCorrectionOutcome['keys'] = [{ key: 'seedCorrection.done.saved' }];

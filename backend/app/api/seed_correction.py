@@ -76,9 +76,15 @@ class CueRegister:
         outcome = await register_completed(self.tenant_id, operation_id) or {}
         if outcome.get("status") == "registered":
             return 201, {}
-        if outcome.get("status") == "not_registered":
+        if outcome.get("status") == "not_registered" and outcome.get("reason") != "unavailable":
             return 422, {"error": outcome.get("reason")}
         return 0, {}
+
+
+def _unconfirmed(registration: dict) -> bool:
+    """A registration that may not have happened (CUE did not answer, or its install list could not be read)."""
+    return registration.get("status") == "not_confirmed" or (
+        registration.get("status") == "not_registered" and registration.get("reason") == "unavailable")
 
 
 def _rel(entity: dict, *names: str) -> Optional[str]:
@@ -179,8 +185,11 @@ async def read_treated_seed(operation_id: str, request: Request):
                 continue
             product_id = _rel(use, "hasAgriProductType")
             product = await client.get_entity(product_id, options="keyValues") if product_id else None
-            products.append({"name": (product or {}).get("name") or "",
-                             "registryNumber": registry_number_of(product) if product else None,
+            name = (product or {}).get("name")
+            if not isinstance(name, str) or not name.strip():
+                # A row without a name would be left out of the next save, and its use withdrawn.
+                raise LookupError(f"product of use {use_id} unreadable: {product_id!r}")
+            products.append({"name": name, "registryNumber": registry_number_of(product),
                              "operation_id": use_id})
     except Exception as exc:  # noqa: BLE001 — the form must not open on a partial list (a product would be lost)
         logger.warning("treated seed read failed tenant=%s sowing=%s: %s", tenant_id, operation_id, exc)
@@ -210,7 +219,10 @@ async def correct_treated_seed(operation_id: str, request: Request, body: dict):
     reason = reason.strip()
     if len(reason) > spray_correction.REASON_MAX:
         raise HTTPException(422, {"code": "invalid_reason", "detail": "the reason is too long"})
-    # Absent: the products are not corrected. Present (even [] or null): the complete list wanted.
+    # Absent: the products are not corrected. Present: the complete list wanted ([] drops them all; null is refused,
+    # a serializer's null must never withdraw every use).
+    if treated_seed.BODY_KEY in body and body[treated_seed.BODY_KEY] is None:
+        raise HTTPException(422, {"code": "invalid_treated_seed", "detail": "treatedSeed is a list ([] drops all)"})
     products = treated_seed.parse_products(body[treated_seed.BODY_KEY]) if treated_seed.BODY_KEY in body else None
     wanted_seed = treated_seed.sowing_attrs(body)
 
@@ -238,28 +250,30 @@ async def correct_treated_seed(operation_id: str, request: Request, body: dict):
     try:
         uses = await _uses_of(client, parcel, operation_id)
         try:
+            # Lot or kg sent: every kept use is rebuilt (CUE answers sin_cambios when nothing differs), so a repeat
+            # finishes a rebuild a past attempt left halfway even though the sowing already holds the new values.
             the_plan = sc.plan({u: o.get("status") for u, o in uses.items()},
                                None if products is None else [uid for _, uid in planned],
-                               seed_changed=bool(seed_changes))
+                               seed_changed=bool(wanted_seed))
         except ValueError as exc:
             raise HTTPException(409, {"code": "use_not_correctable", "detail": str(exc)})
         result: dict = {"operation_id": operation_id, "changed": sorted(seed_changes), "uses": [],
                         "sprayings": [], "notInCatalogue": unknown}
-        if not the_plan.changed and not seed_changes and not the_plan.settle:
-            return result
-
+        # Uses that stay active: each is brought to a current record in CUE (registered if it has none, put back if a
+        # past attempt left it withdrawn), whatever this request changes.
+        kept = tuple(u for u, o in sorted(uses.items()) if o.get("status") == sc.ACTIVE and u not in the_plan.remove)
         cue_on = await treated_seed._cue_installed(tenant_id)
-        if not the_plan.changed and not seed_changes and not cue_on:
+        if not cue_on and not the_plan.products_changed and not seed_changes:
             return result
         register = CueRegister(tenant_id)
         states: dict[str, dict] = {}
         if cue_on:
             try:
-                states = await sc.check_records(register, the_plan.remove + the_plan.restore + the_plan.rebuild)
+                states = await sc.check_records(register, the_plan.remove + the_plan.restore + kept)
             except sc.Refused as exc:
                 raise HTTPException(exc.status, {"code": exc.code, **exc.extra})
         crop_id = next((c for c in (_rel(o, "hasAgriCrop", "refAgriCrop") for o in uses.values()) if c), None)
-        if crop_id is None and (the_plan.add or the_plan.products_changed):
+        if crop_id is None and (the_plan.add or products is not None):
             crop_id = await stored_sowing_crop(client, parcel, operation_id, date.fromisoformat(stamp[:10]))
 
         # 1. The sowing: its lot and kilograms, and the log of everything this correction changes.
@@ -302,18 +316,37 @@ async def correct_treated_seed(operation_id: str, request: Request, body: dict):
                                                      parcel_id=parcel, stamp=stamp, crop_id=crop_id, products=new)
             seed = await treated_seed.register_uses(tenant_id, created) if cue_on else {"uses": []}
             for done in seed["uses"]:
-                result["uses"].append({"operation_id": done["operation_id"], "action": "added",
-                                       **({"registration": done["registration"]} if "registration" in done else {})})
+                step = {"operation_id": done["operation_id"], "action": "added"}
+                if "registration" in done:
+                    step["registration"] = done["registration"]
+                    if _unconfirmed(done["registration"]):
+                        step["cue"] = "retry"
+                result["uses"].append(step)
 
-        # 5. Uses kept, when the lot or the kilograms changed: their records rebuilt from the sowing.
-        for use_id in the_plan.rebuild:
-            step = {"operation_id": use_id, "action": "rebuilt"}
-            if cue_on and states.get(use_id):
-                step.update(sc.outcome(*await register.rebuild(use_id, reason, user), done="rebuilt"))
+        # 5. Uses kept: no record → registered; withdrawn (a past attempt stopped halfway) → put back rebuilt;
+        # current → rebuilt from the sowing when the lot or the kilograms were sent.
+        for use_id in kept:
+            state = states.get(use_id)
+            if not cue_on:
+                if use_id in the_plan.rebuild:
+                    result["uses"].append({"operation_id": use_id, "action": "rebuilt"})
+                continue
+            if not state:
+                step = {"operation_id": use_id, "action": "registered",
+                        **sc.outcome(*await register.register(use_id), done="registered")}
+            elif state.get("estado") == "anulado":
+                step = {"operation_id": use_id, "action": "restored",
+                        **sc.outcome(*await register.rebuild(use_id, reason, user), done="restored")}
+            elif use_id in the_plan.rebuild:
+                step = {"operation_id": use_id, "action": "rebuilt",
+                        **sc.outcome(*await register.rebuild(use_id, reason, user), done="rebuilt")}
+            else:
+                continue
             result["uses"].append(step)
 
-        # 6. Later sprayings of the crop name the corrected products (owner, 2026-12-13).
-        if cue_on and the_plan.products_changed and crop_id:
+        # 6. Later sprayings of the crop name the corrected products (owner, 2026-12-13). Whenever the products are
+        # sent, not only when they change: a repeat finishes a cascade left halfway (CUE answers sin_cambios).
+        if cue_on and products is not None and crop_id:
             sprayings = await _later_sprayings(client, parcel, crop_id, stamp[:10])
             result["sprayings"] = await sc.rebuild_sprayings(register, sprayings, reason, user)
     finally:

@@ -98,7 +98,7 @@ class FakeCue:
         return 201, {}
 
 
-def run(body, *, entity=None, uses=(), sprayings=(), cue=None, cue_on=True, headers=H):
+def run(body, *, entity=None, uses=(), sprayings=(), cue=None, cue_on=True, headers=H, registration="registered"):
     cue = cue or FakeCue()
     writes, created = [], []
 
@@ -110,7 +110,7 @@ def run(body, *, entity=None, uses=(), sprayings=(), cue=None, cue_on=True, head
         return [use_id(p.key[len("ppp-"):]) for p in products]
 
     async def register_uses(tenant, ids, unknown=()):
-        return {"uses": [{"operation_id": i, "registration": {"status": "registered"}} for i in ids]}
+        return {"uses": [{"operation_id": i, "registration": {"status": registration}} for i in ids]}
 
     async def installed(tenant):
         return cue_on
@@ -209,9 +209,11 @@ def test_the_lot_and_kilograms_change_and_the_uses_are_rebuilt_from_them():
     assert r.json()["changed"] == ["batch", "quantity"] and r.json()["sprayings"] == []
 
 
-def test_the_same_values_change_nothing():
-    r, writes, calls, _ = run({"reason": "r", "batch": "L-1", "quantity": 180}, uses=[use(A)])
-    assert r.status_code == 200 and writes == [] and calls == []
+def test_the_same_values_write_nothing_and_cue_confirms_its_record_is_current():
+    cue = FakeCue(answers={("rebuild", A): (200, {"sin_cambios": True})})
+    r, writes, calls, _ = run({"reason": "r", "batch": "L-1", "quantity": 180}, uses=[use(A)], cue=cue)
+    assert r.status_code == 200 and writes == [] and r.json()["changed"] == []
+    assert r.json()["uses"] == [{"operation_id": A, "action": "rebuilt", "cue": "unchanged"}]
 
 
 def test_a_product_dropped_is_cancelled_and_withdrawn_a_new_one_added():
@@ -295,7 +297,7 @@ def test_cue_failing_a_step_asks_for_a_retry_and_the_same_request_converges():
     # Negative control: once CUE has it withdrawn, nothing is asked again.
     cue3 = FakeCue(states={A: (200, {"estado": "anulado", "bloqueo_envio": None, "operation_id": A})})
     r3, _, calls3, _ = run({"reason": "r", "treatedSeed": [P_B]}, uses=[use(A, "cancelled"), use(B)], cue=cue3)
-    assert r3.status_code == 200 and r3.json()["uses"] == [] and calls3 == [("state", A)]
+    assert r3.status_code == 200 and r3.json()["uses"] == [] and sorted(calls3) == sorted([("state", A), ("state", B)])
 
 
 def test_a_cue_refusal_is_reported():
@@ -357,3 +359,52 @@ def test_a_broker_failure_never_opens_the_form_on_a_partial_list():
 def test_the_form_is_only_for_a_completed_sowing():
     r = read(entity=sowing(status={"type": "Property", "value": "planned"}))
     assert r.status_code == 422
+
+
+# --- a repeat finishes what a past attempt left halfway (independent review) --------------------------
+
+def test_a_kept_use_rebuild_cut_halfway_is_finished_when_the_same_lot_is_sent_again():
+    # The sowing already holds L-2 (step 1 of the first attempt); its use's record still has the old lot.
+    r, writes, calls, _ = run({"reason": "r", "batch": "L-2"}, uses=[use(A)], entity=sowing(batch={"type": "Property", "value": "L-2"}))
+    assert r.status_code == 200 and r.json()["changed"] == [] and writes == []
+    assert ("rebuild", A, "r", "u1") in calls
+    # Negative control: the lot not sent, a current record is left alone.
+    r2, _, calls2, _ = run({"reason": "r", "treatedSeed": [P_A]}, uses=[use(A)], entity=sowing(batch={"type": "Property", "value": "L-2"}))
+    assert r2.status_code == 200 and not [c for c in calls2 if c[0] == "rebuild" and c[1] == A]
+
+
+def test_a_kept_use_without_a_record_is_registered_and_a_withdrawn_one_put_back():
+    cue = FakeCue(states={A: (404, {}), B: (200, {"estado": "anulado", "bloqueo_envio": None, "operation_id": B})})
+    r, writes, calls, created = run({"reason": "r", "treatedSeed": [P_A, P_B]}, uses=[use(A), use(B)], cue=cue)
+    assert r.status_code == 200 and writes == [] and created == []
+    assert ("register", A) in calls and ("rebuild", B, "r", "u1") in calls
+    assert {u["operation_id"]: (u["action"], u["cue"]) for u in r.json()["uses"]} == {
+        A: ("registered", "registered"), B: ("restored", "restored")}
+    # Negative control: both current and nothing sent to change: neither is registered nor rebuilt.
+    r2, _, calls2, _ = run({"reason": "r", "treatedSeed": [P_A, P_B]}, uses=[use(A), use(B)])
+    assert r2.json()["uses"] == [] and not [c for c in calls2 if c[0] in ("register", "rebuild") and c[1] in (A, B)]
+
+
+def test_the_cascade_runs_whenever_the_products_are_sent_so_a_repeat_finishes_it():
+    s1 = f"urn:ngsi-ld:AgriParcelOperation:{T}:s1"
+    r, _, calls, _ = run({"reason": "r", "treatedSeed": [P_A]}, uses=[use(A)], sprayings=[spraying(s1)])
+    assert r.status_code == 200 and ("rebuild", s1, "r", "u1") in calls
+
+
+def test_an_added_use_cue_did_not_confirm_asks_for_a_retry():
+    r, _, _, _ = run({"reason": "r", "treatedSeed": [P_A, P_B]}, uses=[use(A)], registration="not_confirmed")
+    assert r.status_code == 200 and r.json()["retry"] is True
+    assert {"operation_id": B, "action": "added", "registration": {"status": "not_confirmed"}, "cue": "retry"} \
+        in r.json()["uses"]
+
+
+def test_a_null_product_list_is_refused_never_read_as_drop_all():
+    r, writes, calls, _ = run({"reason": "r", "treatedSeed": None}, uses=[use(A)])
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_treated_seed"
+    assert writes == [] and calls == []
+
+
+def test_the_form_never_opens_when_a_product_cannot_be_read():
+    r = read(uses=[use(A, product=PROD_A), use(C, product=PROD_C)],
+             products={PROD_A: {"id": PROD_A, "name": "HILEO NT", "relatedSource": [MAPA]}})
+    assert r.status_code == 503

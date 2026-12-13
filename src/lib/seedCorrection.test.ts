@@ -53,6 +53,13 @@ describe('seedCorrectionOutcome', () => {
   it('nothing changed', () => {
     expect(keys(seedCorrectionOutcome(200, { changed: [], uses: [], sprayings: [] }))).toEqual(['seedCorrection.done.nothingToDo']);
   });
+  it('a repeat CUE answers «unchanged» everywhere is still nothing to do', () => {
+    expect(keys(seedCorrectionOutcome(200, { changed: [], uses: [{ action: 'rebuilt', cue: 'unchanged' }],
+      sprayings: [{ cue: 'unchanged' }] }))).toEqual(['seedCorrection.done.nothingToDo']);
+    // Negative control: a record put back by the repeat is a change.
+    expect(keys(seedCorrectionOutcome(200, { changed: [], uses: [{ action: 'restored', cue: 'restored' }],
+      sprayings: [] }))).toEqual(['seedCorrection.done.saved']);
+  });
   it.each([
     [{ uses: [{ cue: 'retry' }], retry: true }, 'seedCorrection.done.retry'],
     [{ uses: [{ cue: 'refused' }] }, 'seedCorrection.done.cueRefused'],
