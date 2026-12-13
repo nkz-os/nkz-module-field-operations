@@ -2,7 +2,7 @@ import { API_ORIGIN } from '../lib/apiOrigin';
 import React, { useState } from 'react';
 import { useTranslation } from '@nekazari/sdk';
 import { siexRegisterUrl } from '../lib/siexRefusal';
-import { canRetry, outcomeKeys, retryOutcome, type RegistrationOutcome } from '../lib/registration';
+import { canRetry, missingFields, outcomeKeys, registrationTone, retryOutcome, type RegistrationOutcome } from '../lib/registration';
 
 const API_BASE = `${API_ORIGIN}/api/field-operations`;
 
@@ -31,13 +31,21 @@ const RegistrationResult: React.FC<Props> = ({ operationId, outcome: first, onCl
   }
 
   const [headline, ...details] = outcomeKeys(outcome);
-  const good = outcome.status === 'registered';
+  const good = registrationTone(outcome) === 'success';
+  const missing = missingFields(outcome);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
       <div role="status" className="relative bg-nkz-surface rounded-xl shadow-2xl w-full max-w-lg mx-4 flex flex-col">
         <div className="p-4 space-y-2">
           <p className={`text-sm font-semibold ${good ? 'text-nkz-success-strong' : 'text-nkz-warning-strong'}`}>{t(headline)}</p>
           {details.map((key) => <p key={key} className="text-sm text-nkz-text-primary">{t(key)}</p>)}
+          {missing.length > 0 && (
+            <p id="registration-missing" className="text-sm text-nkz-text-primary">
+              {t('registration.missingFields', {
+                fields: missing.map((f) => t(`registration.field.${f}`, { defaultValue: f })).join(', '),
+              })}
+            </p>
+          )}
         </div>
         <div className="flex justify-end gap-2 p-4 border-t border-nkz-border">
           {canRetry(outcome) && (

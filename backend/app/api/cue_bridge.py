@@ -155,7 +155,15 @@ async def register_in_siex(operation_id: str, request: Request):
             link: {"type": "Relationship", "object": siex_id}
         })
 
-    return {"siex_id": siex_id, "operation_id": operation_id, "faltan": resp.json().get("faltan") or []}
+    return {"siex_id": siex_id, "operation_id": operation_id, "faltan": resp.json().get("faltan") or [],
+            **_verdict(resp.json())}
+
+
+def _verdict(answer: dict) -> dict:
+    """CUE's judgement of the record (``valido``, ``no_valido``, ``no_validado``) when it gave one: a record judged
+    not valid is stored, so the user must be told it is not a plain success (PND-598). None for a fertilization."""
+    verdict = answer.get("validacion_estado")
+    return {"validacion_estado": verdict} if isinstance(verdict, str) else {}
 
 
 # Module id of CUE in the marketplace: a tenant without it keeps no register.
@@ -249,7 +257,7 @@ async def _register_spraying(tenant_id: str, operation_id: str) -> Optional[dict
                                     {link: {"type": "Relationship", "object": answer["id"]}})
         except Exception as exc:  # noqa: BLE001 — the record stands; registering again writes the link
             logger.warning("registration: link not written tenant=%s operation=%s: %s", tenant_id, operation_id, exc)
-    return {"status": "registered", "faltan": answer.get("faltan") or []}
+    return {"status": "registered", "faltan": answer.get("faltan") or [], **_verdict(answer)}
 
 
 async def _post_record(tenant_id: str, entity: dict, get_entity, *, replace: bool,
