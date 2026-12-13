@@ -25,6 +25,7 @@ import RegistrationResult from './RegistrationResult';
 import { fetchOperation } from '../lib/operationRead';
 import { SPRAY_CORRECTION_ROLES } from '../lib/sprayCorrection';
 import { SprayCorrection } from './SprayCorrection';
+import { SeedCorrection } from './SeedCorrection';
 import { SprayAssessment } from './SprayAssessment';
 import { SprayAssessmentFields } from './SprayAssessmentFields';
 import { efficacyText } from '../lib/sprayAssessment';
@@ -983,6 +984,10 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
                     <SprayCorrection key={operation.id} operationId={operation.id}
                       apiBase={API_BASE} t={t} onSaved={onSaved}
                       reload={rereadOperation} />
+                  )}
+                  {opType === 'sowing' && status === 'completed' && auth.hasAnyRole(SPRAY_CORRECTION_ROLES) && (
+                    <SeedCorrection key={`seed-${operation.id}`} operationId={operation.id}
+                      apiBase={API_BASE} t={t} onSaved={onSaved} />
                   )}
                   {(grade || nForm) && (
                     <dl className="mt-4 space-y-2">
