@@ -19,9 +19,9 @@ const ERRORS = [
 ];
 
 export const seedReadUrl = (apiBase: string, id: string) =>
-  `${apiBase}/api/field-operations/operations/${encodeURIComponent(id)}/treated-seed`;
+  `${apiBase}/operations/${encodeURIComponent(id)}/treated-seed`;
 export const seedCorrectionUrl = (apiBase: string, id: string) =>
-  `${apiBase}/api/field-operations/operations/${encodeURIComponent(id)}/treated-seed-correction`;
+  `${apiBase}/operations/${encodeURIComponent(id)}/treated-seed-correction`;
 
 /** The form as the sowing holds it now (GET .../treated-seed); null when the answer is not that shape. */
 export function storedSeed(answer: unknown): TreatedSeedForm | null {
