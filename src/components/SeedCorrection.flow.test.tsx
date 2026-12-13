@@ -103,6 +103,9 @@ describe('correct the treated seed of a completed sowing', () => {
     expect(host.textContent).toContain('seedCorrection.done.saved');
     expect(host.textContent).toContain('seedCorrection.done.sprayings:{"count":1}');
     expect(onSaved).toHaveBeenCalled();
+    // The module base is not repeated in the path (it reached the server as a 404).
+    expect(calls.every((c) => !c.url.includes('/api/field-operations/api/field-operations'))).toBe(true);
+    expect(calls.some((c) => c.url.endsWith(`/api/field-operations${read}`))).toBe(true);
   });
 
   it('a refusal keeps the form open and says why', async () => {

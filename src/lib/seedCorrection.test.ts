@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { seedCorrectionBody, seedCorrectionOutcome, storedSeed } from './seedCorrection';
+import { seedCorrectionBody, seedCorrectionOutcome, seedCorrectionUrl, seedReadUrl, storedSeed } from './seedCorrection';
 import { EMPTY_PRODUCT, EMPTY_SEED } from './treatedSeed';
 
 const FORM = { ...EMPTY_SEED, treated: true, batch: 'L-2', quantity: '200,5',
@@ -81,5 +81,14 @@ describe('seedCorrectionOutcome', () => {
   it('forbidden and unknown errors', () => {
     expect(keys(seedCorrectionOutcome(403, {}))).toEqual(['seedCorrection.error.forbidden']);
     expect(keys(seedCorrectionOutcome(500, { detail: 'boom' }))).toEqual(['seedCorrection.error.generic']);
+  });
+});
+
+describe('urls', () => {
+  // The base already ends in /api/field-operations (OperationDetail's API_BASE): it is never repeated.
+  it('hang straight off the module base', () => {
+    const base = 'https://api.example.test/api/field-operations';
+    expect(seedReadUrl(base, 'urn:x:1')).toBe(`${base}/operations/urn%3Ax%3A1/treated-seed`);
+    expect(seedCorrectionUrl(base, 'urn:x:1')).toBe(`${base}/operations/urn%3Ax%3A1/treated-seed-correction`);
   });
 });
