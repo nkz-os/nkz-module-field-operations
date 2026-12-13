@@ -12,6 +12,7 @@ from typing import Optional
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from nkz_platform_sdk import OrionClient
+from nkz_platform_sdk.crops import registry_number_of
 
 from .. import config
 from ..orion_ops import get_entity, update_entity_attrs
@@ -153,6 +154,42 @@ async def _set_status(tenant_id: str, use: dict, status: str, user: str, reason:
     if status == sc.REMOVED:
         attrs["cancellationReason"] = {"type": "Property", "value": reason}
     await asyncio.to_thread(update_entity_attrs, tenant_id, use["id"], attrs)
+
+
+@router.get("/operations/{operation_id}/treated-seed")
+async def read_treated_seed(operation_id: str, request: Request):
+    """The treated seed a completed sowing has now: its lot, its kilograms and the products of its current uses
+    (what the correction form starts from). 422 if it is not a completed sowing; 503 if the broker cannot answer."""
+    tenant_id = _get_tenant(request)
+    entity = await asyncio.to_thread(get_entity, tenant_id, operation_id)
+    if not entity:
+        raise HTTPException(404, f"Operation not found: {operation_id}")
+    if _prop_val(entity.get("operationType")) != "sowing" or _prop_val(entity.get("status")) != "completed":
+        raise HTTPException(422, {"code": "not_a_completed_sowing",
+                                  "detail": "only a completed sowing has treated seed to correct"})
+    link = entity.get("hasAgriParcel") or entity.get("refAgriParcel") or {}
+    parcel = link.get("object", "") if isinstance(link, dict) else ""
+    quantity = _prop_val(entity.get(treated_seed.MASS_ATTR))
+    client = OrionClient(tenant_id, base_url=config.ORION_URL, context_url=config.CONTEXT_URL)
+    products = []
+    try:
+        uses = await _uses_of(client, parcel, operation_id) if parcel else {}
+        for use_id, use in sorted(uses.items()):
+            if use.get("status") != sc.ACTIVE:
+                continue
+            product_id = _rel(use, "hasAgriProductType")
+            product = await client.get_entity(product_id, options="keyValues") if product_id else None
+            products.append({"name": (product or {}).get("name") or "",
+                             "registryNumber": registry_number_of(product) if product else None,
+                             "operation_id": use_id})
+    except Exception as exc:  # noqa: BLE001 — the form must not open on a partial list (a product would be lost)
+        logger.warning("treated seed read failed tenant=%s sowing=%s: %s", tenant_id, operation_id, exc)
+        raise HTTPException(503, {"code": "crop_data_unavailable"})
+    finally:
+        await client.close()
+    return {"operation_id": operation_id, treated_seed.LOT_ATTR: _prop_val(entity.get(treated_seed.LOT_ATTR)),
+            treated_seed.MASS_ATTR: quantity if isinstance(quantity, (int, float)) and not isinstance(quantity, bool)
+            else None, treated_seed.BODY_KEY: products}
 
 
 @router.post("/operations/{operation_id}/treated-seed-correction")

@@ -41,9 +41,10 @@ def sowing(**over):
     return e
 
 
-def use(uid, status="completed"):
+def use(uid, status="completed", product=None):
     return {"id": uid, "type": "AgriParcelOperation", "operationType": "pesticide", "status": status,
-            "hasSowingOperation": SOWING, "refAgriCrop": CROP, "hasAgriParcel": PARCEL}
+            "hasSowingOperation": SOWING, "refAgriCrop": CROP, "hasAgriParcel": PARCEL,
+            **({"hasAgriProductType": product} if product else {})}
 
 
 def spraying(uid, day="2026-12-13", crop=CROP):
@@ -52,8 +53,8 @@ def spraying(uid, day="2026-12-13", crop=CROP):
 
 
 class FakeOrion:
-    def __init__(self, uses=(), sprayings=()):
-        self.uses, self.sprayings = list(uses), list(sprayings)
+    def __init__(self, uses=(), sprayings=(), products=None, fail=False):
+        self.uses, self.sprayings, self.products, self.fail = list(uses), list(sprayings), products or {}, fail
 
     def __call__(self, *a, **k):
         return self
@@ -64,6 +65,11 @@ class FakeOrion:
 
     async def close(self):
         pass
+
+    async def get_entity(self, entity_id, options=None):
+        if self.fail:
+            raise RuntimeError("broker down")
+        return self.products.get(entity_id)
 
 
 class FakeCue:
@@ -318,3 +324,36 @@ def test_a_withdrawn_spraying_is_not_rebuilt():
     r, _, calls, _ = run({"reason": "r", "treatedSeed": [P_B]}, uses=[use(A)], cue=cue, sprayings=[spraying(s1)])
     assert r.status_code == 200 and not [c for c in calls if c[0] == "rebuild" and c[1] == s1]
     assert r.json()["sprayings"] == []
+
+
+# --- what the form starts from ----------------------------------------------------------------------
+
+PROD_A = f"urn:ngsi-ld:AgriProductType:{T}:ppp-es-00599"
+PROD_C = f"urn:ngsi-ld:AgriProductType:{T}:ppp-x-casero"
+MAPA = {"application": f"urn:ngsi-ld:AgriApp:{T}:mapa-rpf", "applicationEntityId": "ES-00599"}
+
+
+def read(uses=(), products=None, fail=False, entity=None):
+    with patch.object(api, "OrionClient", FakeOrion(uses, (), products, fail)), \
+         patch.object(api, "get_entity", return_value=entity or sowing()):
+        return TestClient(app).get(f"/api/field-operations/operations/{SOWING}/treated-seed", headers=H)
+
+
+def test_the_form_starts_from_the_current_products_lot_and_kilograms():
+    r = read(uses=[use(A, product=PROD_A), use(C, product=PROD_C), use(B, "cancelled", product=PROD_A)],
+             products={PROD_A: {"id": PROD_A, "name": "HILEO NT", "relatedSource": [MAPA]},
+                       PROD_C: {"id": PROD_C, "name": "Casero"}})
+    assert r.status_code == 200
+    assert r.json() == {"operation_id": SOWING, "batch": "L-1", "quantity": 180, "treatedSeed": [
+        {"name": "HILEO NT", "registryNumber": "ES-00599", "operation_id": A},
+        {"name": "Casero", "registryNumber": None, "operation_id": C}]}
+
+
+def test_a_broker_failure_never_opens_the_form_on_a_partial_list():
+    r = read(uses=[use(A, product=PROD_A)], fail=True)
+    assert r.status_code == 503 and r.json()["detail"]["code"] == "crop_data_unavailable"
+
+
+def test_the_form_is_only_for_a_completed_sowing():
+    r = read(entity=sowing(status={"type": "Property", "value": "planned"}))
+    assert r.status_code == 422
