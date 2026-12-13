@@ -105,6 +105,16 @@ const en = {
     confirm: 'Confirm extrapolation',
   },
   registration: {
+    registeredNotValid: 'Saved and registered in the CUE as NOT VALID',
+    registeredNotJudged: 'Saved and registered in the CUE, but not validated',
+    reviewInCue: 'Review it in CUE > Register: the record keeps the reasons.',
+    missingFields: 'Missing: {{fields}}.',
+    field: {
+      numero_registro: 'product registry number', dosis: 'dose', unidad_dosis: 'dose unit',
+      superficie_tratada_ha: 'treated area', cultivo_o_situacion: 'crop or land situation', cultivo: 'crop',
+      recintos_tratados: 'SIGPAC plots treated', aplicador: 'applicator', equipo: 'equipment (ROMA)',
+      lote: 'seed lot', cantidad_semilla_kg: 'kilograms of seed',
+    },
     registered: 'Saved and registered in the CUE',
     incomplete: 'Legal data is missing: complete it in CUE > Register.',
     notRegistered: 'Saved, but not registered in the CUE',
@@ -640,6 +650,16 @@ const es = {
     confirm: 'Confirmar extrapolación',
   },
   registration: {
+    registeredNotValid: 'Guardado y registrado en el CUE como NO VÁLIDO',
+    registeredNotJudged: 'Guardado y registrado en el CUE, pero sin validar',
+    reviewInCue: 'Revísalo en CUE > Registro: el registro guarda los motivos.',
+    missingFields: 'Faltan: {{fields}}.',
+    field: {
+      numero_registro: 'nº de registro del producto', dosis: 'dosis', unidad_dosis: 'unidad de la dosis',
+      superficie_tratada_ha: 'superficie tratada', cultivo_o_situacion: 'cultivo o situación de la tierra', cultivo: 'cultivo',
+      recintos_tratados: 'recintos SIGPAC tratados', aplicador: 'aplicador', equipo: 'equipo (ROMA)',
+      lote: 'lote de la semilla', cantidad_semilla_kg: 'kilos de semilla',
+    },
     registered: 'Guardado y registrado en el CUE',
     incomplete: 'Faltan datos legales: complétalos en CUE > Registro.',
     notRegistered: 'Guardado, pero sin registrar en el CUE',

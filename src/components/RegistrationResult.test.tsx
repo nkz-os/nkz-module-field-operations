@@ -2,7 +2,9 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@nekazari/sdk', () => ({ i18n: null, useTranslation: () => ({ t: (k: string) => k }) }));
+vi.mock('@nekazari/sdk', () => ({ i18n: null, useTranslation: () => ({
+  t: (k: string, o?: Record<string, unknown>) => (o?.fields !== undefined ? `${k}:${o.fields}` : o?.defaultValue !== undefined ? `${k}|${o.defaultValue}` : k),
+}) }));
 import RegistrationResult from './RegistrationResult';
 
 const html = (outcome: any) => renderToStaticMarkup(<RegistrationResult operationId="op" outcome={outcome} onClose={() => {}} />);
@@ -23,5 +25,16 @@ describe('RegistrationResult', () => {
     const h = html({ status: 'not_confirmed' });
     expect(h).toContain('registration.notConfirmed');
     expect(h).not.toContain('registration.notRegistered');
+  });
+  it('a record CUE judged not valid is a warning, never the green success, and names what is missing', () => {
+    const h = html({ status: 'registered', verdict: 'no_valido', faltan: ['aplicador'] });
+    expect(h).toContain('registration.registeredNotValid');
+    expect(h).not.toContain('registration.registered<');
+    expect(h).toContain('text-nkz-warning-strong');
+    expect(h).toContain('registration.missingFields:registration.field.aplicador|aplicador');
+    // Negative control: a valid record with nothing missing is the green success, with no missing line.
+    const ok = html({ status: 'registered', verdict: 'valido', faltan: [] });
+    expect(ok).toContain('text-nkz-success-strong');
+    expect(ok).not.toContain('registration-missing');
   });
 });
