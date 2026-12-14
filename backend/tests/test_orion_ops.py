@@ -381,3 +381,51 @@ def test_complete_operation_overrides_started_at(monkeypatch):
                                  started_at="2026-10-20T12:00:00Z")
     assert sent["startedAt"]["value"]["@value"] == "2026-10-20T12:00:00Z"
     assert sent["endedAt"]["value"]["@value"] == "2026-10-20T12:00:00Z"
+
+
+# ---------------------------------------------------------------------------
+# plannedStartAt / plannedEndAt: required by the official schema
+# ---------------------------------------------------------------------------
+
+def _planned_dates(entity):
+    return {k: entity[k]["value"]["@value"] for k in ("plannedStartAt", "plannedEndAt") if k in entity}
+
+
+class TestPlannedDates:
+    def test_a_recorded_operation_is_planned_on_its_real_dates(self, mock_client):
+        create_operation("test-tenant", "parcel:001", "spraying", "REG-1", "u", status="completed",
+                         startedAt="2026-12-01T08:00:00Z", endedAt="2026-12-01T10:00:00Z")
+        entity = mock_client.create_entity.call_args[0][0]
+        assert _planned_dates(entity) == {"plannedStartAt": "2026-12-01T08:00:00Z",
+                                          "plannedEndAt": "2026-12-01T10:00:00Z"}
+
+    def test_a_recorded_operation_with_only_a_start_ends_as_planned_on_it(self, mock_client):
+        create_operation("test-tenant", "parcel:001", "spraying", "REG-1", "u", status="completed",
+                         startedAt="2026-12-01T08:00:00Z")
+        entity = mock_client.create_entity.call_args[0][0]
+        assert _planned_dates(entity) == {"plannedStartAt": "2026-12-01T08:00:00Z",
+                                          "plannedEndAt": "2026-12-01T08:00:00Z"}
+
+    def test_a_given_plan_is_never_replaced_by_the_real_dates(self, mock_client):
+        create_operation("test-tenant", "parcel:001", "spraying", "REG-1", "u", status="completed",
+                         startedAt="2026-12-01T08:00:00Z", endedAt="2026-12-01T10:00:00Z",
+                         plannedStartAt="2026-11-20T00:00:00Z", plannedEndAt="2026-11-25T00:00:00Z")
+        entity = mock_client.create_entity.call_args[0][0]
+        assert _planned_dates(entity) == {"plannedStartAt": "2026-11-20T00:00:00Z",
+                                          "plannedEndAt": "2026-11-25T00:00:00Z"}
+
+    @pytest.mark.parametrize("status", ["planned", "issued"])
+    def test_an_operation_still_to_be_done_gets_no_plan_from_its_dates(self, mock_client, status):
+        create_operation("test-tenant", "parcel:001", "spraying", "WO-1", "u", status=status,
+                         startedAt="2026-12-01T08:00:00Z")
+        assert _planned_dates(mock_client.create_entity.call_args[0][0]) == {}
+
+    def test_a_sowing_of_a_crop_season_keeps_no_plan_of_its_own(self, mock_client):
+        # The crop cycle reads a seasonal sowing's plannedStartAt as its sowing window.
+        create_operation("test-tenant", "parcel:001", "sowing", "REG-1", "u", status="completed",
+                         startedAt="2026-12-01T08:00:00Z", cropSeason="2026-2027")
+        assert _planned_dates(mock_client.create_entity.call_args[0][0]) == {}
+
+    def test_a_recorded_operation_without_dates_gets_no_plan(self, mock_client):
+        create_operation("test-tenant", "parcel:001", "spraying", "REG-1", "u", status="completed")
+        assert _planned_dates(mock_client.create_entity.call_args[0][0]) == {}

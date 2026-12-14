@@ -90,6 +90,14 @@ def create_operation(
     if extra_attrs.get("external_ref"):
         entity["externalRef"] = {"type": "Property", "value": extra_attrs.pop("external_ref")}
 
+    # plannedStartAt/plannedEndAt are required by the official schema and advisory. An operation recorded
+    # after the fact had no other plan: it is planned on its real dates. A plan given is never replaced,
+    # and a seasonal sowing keeps none, since the crop cycle reads its plannedStartAt as the sowing window.
+    if (status == "completed" and extra_attrs.get("startedAt") and "plannedStartAt" not in extra_attrs
+            and "cropSeason" not in extra_attrs):
+        extra_attrs["plannedStartAt"] = extra_attrs["startedAt"]
+        extra_attrs.setdefault("plannedEndAt", extra_attrs.get("endedAt") or extra_attrs["startedAt"])
+
     for key, value in extra_attrs.items():
         if key in ("startedAt", "endedAt", "plannedStartAt", "plannedEndAt"):
             entity[key] = {"type": "Property", "value": {"@type": "DateTime", "@value": value}}
