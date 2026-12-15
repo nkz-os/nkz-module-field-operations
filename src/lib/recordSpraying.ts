@@ -2,6 +2,7 @@
 
 import type { ParcelView } from './recordModel';
 import { errorKey } from './recordModel';
+import { cueRequired, type CueRequired, type SprayMasters } from './sprayMasters';
 import { prepareSprayingBody, sprayErrorKey, sprayingMissing, type SprayRequired, type StandingCrops } from './sprayingForm';
 
 /** Dose units the backend accepts for a spraying (record_types.SPRAY_UNITS). */
@@ -44,19 +45,21 @@ function positive(raw: string): boolean {
   return s !== '' && Number.isFinite(v) && v > 0;
 }
 
-/** Register fields still missing (registry number, dose unit, treated area, crop when one stands that day). */
-export function sprayRecordMissing(f: SprayRecordForm, standing: StandingCrops | null): SprayRequired[] {
-  return sprayingMissing(f as unknown as Record<string, unknown>, standing);
+/** Register fields still missing (registry number, dose unit, treated area, crop when one stands that day; with CUE,
+ * pest and applicator). */
+export function sprayRecordMissing(f: SprayRecordForm, standing: StandingCrops | null, cue?: CueRequired): SprayRequired[] {
+  return sprayingMissing(f as unknown as Record<string, unknown>, standing, undefined, cue);
 }
 
 /**
  * The form can be sent: parcel, date, product and a positive dose, the register fields, and the
  * day's crops read (loading blocks; a read error lets it through and the backend decides).
  */
-export function canRecordSpraying(f: SprayRecordForm, standing: { data: StandingCrops | null; loading: boolean }): boolean {
-  if (!f.parcelId || !f.date || standing.loading) return false;
+export function canRecordSpraying(f: SprayRecordForm, standing: { data: StandingCrops | null; loading: boolean },
+  masters?: SprayMasters): boolean {
+  if (!f.parcelId || !f.date || standing.loading || masters?.loading) return false;
   if (!f.productName.trim() || !positive(f.productRate)) return false;
-  return sprayRecordMissing(f, standing.data).length === 0;
+  return sprayRecordMissing(f, standing.data, cueRequired(masters)).length === 0;
 }
 
 /** The POST /operations/record body of a spraying, or the i18n key of the first local error. */

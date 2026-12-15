@@ -13,7 +13,7 @@ import { storedSprayInputs } from '../lib/pesticideVerdict';
 import { SPRAY_UNITS } from '../lib/recordSpraying';
 import { SprayApplicationFields } from './SprayApplicationFields';
 import { useSprayMasters } from '../hooks/useSprayMasters';
-import { applicatorLabel } from '../lib/sprayMasters';
+import { applicatorLabel, cueRequired, type SprayMasters } from '../lib/sprayMasters';
 import {
   NITROGEN_FORMS, formatGrade, nitrogenFormOf, prepareFertilizationBody,
 } from '../lib/fertilizerComposition';
@@ -69,8 +69,10 @@ interface FormFieldsProps {
   /** Spraying only: the completion day and the values already stored on the operation. */
   day?: string;
   stored?: ReturnType<typeof storedSprayInputs>;
+  masters?: SprayMasters;
 }
 
+const NO_MASTERS: SprayMasters = { equipment: [], applicators: [], loading: false, error: false, installed: null };
 const INPUT_CLASS = 'mt-0.5 block w-full rounded-md border border-nkz-border bg-nkz-bg px-2 py-1.5 text-sm text-nkz-text-primary focus:outline-none focus:ring-1 focus:ring-nkz-accent-base disabled:opacity-50';
 const LABEL_CLASS = 'text-xs font-medium text-nkz-text-muted';
 
@@ -223,7 +225,7 @@ function FieldSelect({
   );
 }
 
-function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], day, stored }: FormFieldsProps) {
+function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], day, stored, masters = NO_MASTERS }: FormFieldsProps) {
   // What the record will carry: the value typed here, else the one stored on the operation.
   const value = (k: keyof NonNullable<FormFieldsProps['stored']>) => {
     const typed = form[k];
@@ -233,7 +235,6 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
   const cropId = chosenCrop(form, standing?.data ?? null) || undefined;
   const typedName = typeof form.productName === 'string' ? form.productName : '';
   const products = useProductSearch({ query: typedName, cropId });
-  const masters = useSprayMasters();
   const validation = usePesticideValidation({
     parcelId, productName: value('productName'), registryRef: value('productRegistryRef'),
     cropId, date: day,
@@ -256,7 +257,7 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
           {[...new Set([...SPRAY_UNITS, value('productRateUnit')].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}
         </select>
       </label>
-      <PestField id="spray-complete-target" label={t('fields.target')}
+      <PestField id="spray-complete-target" label={`${t('fields.target')}${missing.includes('target') ? ' *' : ''}`}
         value={typeof form.target === 'string' ? form.target : value('target')}
         pests={validation.pests ?? []} listKey={`${value('productRegistryRef')}|${value('productName')}|${cropId ?? ''}`}
         onChange={(target) => onChange({ ...form, target })} />
@@ -274,13 +275,15 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
         ]}
       />
       <SprayLegalFields operationType="spraying" form={form} onChange={onChange} t={t} standing={standing} missing={missing} />
-      <SprayApplicationFields idPrefix="spray-complete" form={form} onChange={onChange} masters={masters} t={t} />
+      {/* The equipment and applicator the operation already names are shown, not asked for again. */}
+      <SprayApplicationFields idPrefix="spray-complete" masters={masters} t={t} missing={missing} onChange={onChange}
+        form={{ ...form, machine: form.machine ?? stored?.machine, hasOperator: form.hasOperator ?? stored?.hasOperator }} />
       <SprayAssessmentFields idPrefix="spray-complete" form={form} onChange={onChange} t={t} />
     </div>
   );
 }
 
-function FormFields({ operationType, form, onChange, t, parcelId, standing, missing, day, stored }: FormFieldsProps) {
+function FormFields({ operationType, form, onChange, t, parcelId, standing, missing, day, stored, masters }: FormFieldsProps) {
   switch (operationType) {
     case 'sowing':
       return (
@@ -356,6 +359,7 @@ function FormFields({ operationType, form, onChange, t, parcelId, standing, miss
           missing={missing}
           day={day}
           stored={stored}
+          masters={masters}
         />
       );
     case 'tillage':
@@ -557,8 +561,9 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
   );
   const sprayEditable = opType === 'spraying' && canEdit;
   const standing = useStandingCrops(sprayEditable ? operation.hasAgriParcel?.object : undefined, completedOn);
+  const masters = useSprayMasters(sprayEditable);
   const sprayMissing = sprayEditable
-    ? sprayingMissing(form, standing.data, storedSprayInputs(operation as unknown as Record<string, unknown>)) : [];
+    ? sprayingMissing(form, standing.data, storedSprayInputs(operation as unknown as Record<string, unknown>), cueRequired(masters)) : [];
   const sprayShown = opType === 'spraying' && status === 'completed';
   const planned = plannedWindow(operation as unknown as Record<string, unknown>);
   // The crop's name and the parcel zone (for the start time) of a stored spraying, read like the form reads them.
@@ -963,6 +968,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
               missing={sprayMissing}
               day={completedOn}
               stored={storedSprayInputs(operation as unknown as Record<string, unknown>)}
+              masters={masters}
             />
             {opType === 'sowing' && (
               <div className="mt-4">
@@ -1208,12 +1214,14 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
               {t('cancel')}
             </button>
             {sprayMissing.length > 0 && (
-              <span id="spray-missing" className="text-xs text-nkz-warning-strong">{t('sprayLegal.missing')}</span>
+              <span id="spray-missing" className="text-xs text-nkz-warning-strong">
+                {t(masters.installed === true ? 'sprayLegal.missingWithCue' : 'sprayLegal.missing')}
+              </span>
             )}
             <button
               id="operation-complete-btn"
               onClick={() => handleComplete()}
-              disabled={saving || sprayMissing.length > 0 || (sprayEditable && standing.loading)
+              disabled={saving || sprayMissing.length > 0 || (sprayEditable && (standing.loading || masters.loading))
                 || (opType === 'sowing' && !seedReady(seed))}
               className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
             >

@@ -43,3 +43,18 @@ def test_web_body_with_a_crop_that_does_not_stand_writes_nothing(env):
     r = TestClient(app).post(URL, headers=H, json={**WEB_BODY, "crop_id": "urn:ngsi-ld:AgriCrop:t:p1:gone"})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "crop_not_standing"
     assert env["created"] == []
+
+
+# The mobile app's body: it never sends the applicator, the equipment, the registry number nor the area, and the pest
+# is optional. The web form asks for more; the API must keep taking this, or the phone's queue drops the treatment.
+MOBILE_BODY = {"operation_type": "spraying", "parcel_id": P, "date": "2026-11-10", "productName": "Producto A",
+               "productRate": 1.5, "productRateUnit": "L/ha", "client_id": CID}
+
+
+def test_the_mobile_body_is_recorded_without_pest_nor_applicator(env):
+    env["orion"] = _zoned([ACTIVE])
+    r = TestClient(app).post(URL, headers=H, json=MOBILE_BODY)
+    assert r.status_code == 201, r.text
+    _, kw = env["created"][0]
+    assert kw["operation_type"] == "spraying" and kw["status"] == "completed"
+    assert not {"target", "operator_ref", "machine", "productRegistryRef", "treatedAreaHa"} & {k for k, v in kw.items() if v}

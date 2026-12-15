@@ -52,7 +52,9 @@ describe('stateOf', () => {
   it('the completion falls back to the values stored on the operation', () => {
     expect(storedSprayInputs({ target: { type: 'Property', value: 'Pulgón' }, productRate: { value: 2 },
       productRateUnit: 'kg/ha' })).toEqual({ productName: '', productRegistryRef: '', productRate: '2',
-      productRateUnit: 'kg/ha', target: 'Pulgón' });
+      productRateUnit: 'kg/ha', target: 'Pulgón', hasOperator: '', machine: '' });
+    expect(storedSprayInputs({ hasOperator: { type: 'Relationship', object: 'urn:nkz:cue:acme:aplicador:4' },
+      machine: { value: { idmachine: 'R-1' } } })).toMatchObject({ hasOperator: 'urn:nkz:cue:acme:aplicador:4', machine: 'R-1' });
   });
   it('keeps the cause of an unverified verdict', () => {
     expect(stateOf({ status: 'unverified', causa: 'sin_dosis' }).causa).toBe('sin_dosis');

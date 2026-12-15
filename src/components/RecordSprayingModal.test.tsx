@@ -40,7 +40,9 @@ describe('SprayRecordView', () => {
   it('offers the CUE equipment and applicators', () => {
     const h = view({ masters: { equipment: [{ idmachine: '31/100', nombre: '', iteaf_vigente: true }],
       applicators: [{ ref: 'urn:nkz:cue:acme:aplicador:4', nombre: 'Ana', numero_carne_ropo: 'NA-1', carne_vigente: true }],
-      loading: false, error: false } });
+      loading: false, error: false, installed: true } });
+    expect(h).toContain('recordSpray.target *');
+    expect(h).toContain('sprayLegal.missingWithCue');
     expect(h).toContain('id="spray-record-equipment"');
     expect(h).toContain('id="spray-record-applicator"');
     expect(h).toContain('Ana (NA-1)');

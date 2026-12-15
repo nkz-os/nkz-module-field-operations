@@ -9,7 +9,7 @@ const t = (k: string) => k;
 const masters = (over: Partial<SprayMasters> = {}): SprayMasters => ({
   equipment: [{ idmachine: '31/100', nombre: 'Pulverizador', iteaf_vigente: false }],
   applicators: [{ ref: REF, nombre: 'Ana', numero_carne_ropo: 'NA-1', carne_vigente: true }],
-  loading: false, error: false, ...over,
+  loading: false, error: false, installed: null, ...over,
 });
 const view = (form: Record<string, unknown>, m = masters()) => renderToStaticMarkup(
   <SprayApplicationFields idPrefix="x" form={form} onChange={() => {}} masters={m} t={t} />);
@@ -33,5 +33,16 @@ describe('SprayApplicationFields', () => {
     const h = view({}, masters({ applicators: [], equipment: [], error: true }));
     expect(h).toContain('sprayLegal.mastersUnavailable');
     expect(h).not.toContain('sprayLegal.noApplicators');
+  });
+
+  it('with CUE: marks the applicator, says the equipment is missing, and reads an empty list again', () => {
+    const on = { installed: true, reload: () => {} };
+    const h = renderToStaticMarkup(<SprayApplicationFields idPrefix="x" form={{}} onChange={() => {}} t={t}
+      masters={masters({ ...on, applicators: [] })} missing={['hasOperator']} />);
+    expect(h).toContain('sprayLegal.applicator *');
+    expect(h).toContain('sprayLegal.equipmentMissing');
+    expect(h).toContain('sprayLegal.reloadMasters');
+    expect(view({ machine: '31/100' }, masters(on))).not.toMatch(/equipmentMissing|reloadMasters| \*/);
+    expect(view({}, masters({ ...on, installed: false, applicators: [] }))).not.toMatch(/equipmentMissing|reloadMasters/);
   });
 });

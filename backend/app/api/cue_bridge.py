@@ -173,6 +173,19 @@ _INSTALLED_TIMEOUT_S = 3.0
 _REGISTER_TIMEOUT_S = 8.0
 
 
+@router.get("/installed")
+async def cue_installed(request: Request):
+    """Whether this tenant has CUE, for the spraying form: with it, the applicator and the pest are asked for.
+
+    Read from the platform's installations, never guessed from how CUE answers. Unreadable is a 503, never "no"."""
+    try:
+        installs = await installed_tenants(_CUE_MODULE, timeout=_INSTALLED_TIMEOUT_S)
+    except InstalledTenantsUnavailable as exc:
+        logger.warning("cue installed: installed tenants unavailable tenant=%s: %s", request.state.tenant_id, exc)
+        raise HTTPException(status_code=503, detail={"code": "installations_unavailable"})
+    return {"installed": request.state.tenant_id in installs.enabled}
+
+
 async def register_completed(tenant_id: str, operation_id: Optional[str]) -> Optional[dict]:
     """Register in CUE a spraying just completed, whoever completed it (owner decision 2026-12-11).
 
