@@ -1,5 +1,7 @@
 /** The legal-register fields of a spraying completion (Reg. (EU) 2023/564): pure helpers for the form. */
 
+import type { CueRequired } from './sprayMasters';
+
 export interface StandingCrop {
   crop_id: string;
   species: string | null;
@@ -15,7 +17,7 @@ export interface StandingCrops {
 }
 
 /** Fields the web form requires before completing a spraying (the API itself accepts them missing). */
-export type SprayRequired = 'productRegistryRef' | 'productRateUnit' | 'treatedAreaHa' | 'crop_id';
+export type SprayRequired = 'productRegistryRef' | 'productRateUnit' | 'treatedAreaHa' | 'crop_id' | 'target' | 'hasOperator';
 
 function text(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim() : raw == null ? '' : String(raw).trim();
@@ -39,11 +41,12 @@ export function chosenCrop(form: Record<string, unknown>, standing: StandingCrop
 }
 
 /** Required fields still missing; the crop is required only when some crop stands that day, and the dose unit
- *  when neither the form nor the stored operation gives it. */
+ *  when neither the form nor the stored operation gives it. ``cue``: what a tenant with CUE is asked for besides. */
 export function sprayingMissing(
   form: Record<string, unknown>,
   standing: StandingCrops | null,
-  stored?: { productRateUnit?: string },
+  stored?: { productRateUnit?: string; target?: string; hasOperator?: string },
+  cue?: CueRequired,
 ): SprayRequired[] {
   const missing: SprayRequired[] = [];
   if (!text(form.productRegistryRef)) missing.push('productRegistryRef');
@@ -51,6 +54,9 @@ export function sprayingMissing(
   const area = num(form.treatedAreaHa);
   if (area === undefined || area <= 0) missing.push('treatedAreaHa');
   if (standing && standing.crops.length > 0 && !chosenCrop(form, standing)) missing.push('crop_id');
+  // Emptied in the form: the body leaves it out and the stored value stays, so it is not missing.
+  if (cue?.target && !text(form.target) && !text(stored?.target)) missing.push('target');
+  if (cue?.hasOperator && !text(form.hasOperator) && !text(stored?.hasOperator)) missing.push('hasOperator');
   return missing;
 }
 

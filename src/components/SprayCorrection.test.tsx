@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 vi.mock('../hooks/useSprayMasters', () => ({
-  useSprayMasters: () => ({ equipment: [], applicators: [], loading: false, error: false }),
+  useSprayMasters: () => ({ equipment: [], applicators: [], loading: false, error: false, installed: true }),
 }));
 import { SprayCorrection } from './SprayCorrection';
 

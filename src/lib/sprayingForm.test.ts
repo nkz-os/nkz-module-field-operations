@@ -153,3 +153,17 @@ describe('efficacy and remarks of a completion', () => {
     expect(none.ok && Object.keys(none.body)).toEqual([]);
   });
 });
+
+describe('pest and applicator where the tenant has CUE', () => {
+  const cue = { target: true, hasOperator: true };
+  it('are missing until given, here or on the stored operation', () => {
+    expect(sprayingMissing(FULL, zoned(), undefined, cue)).toEqual(['target', 'hasOperator']);
+    expect(sprayingMissing({ ...FULL, target: ' ', hasOperator: '' }, zoned(), undefined, cue)).toEqual(['target', 'hasOperator']);
+    expect(sprayingMissing({ ...FULL, target: 'Oidio', hasOperator: 'urn:a' }, zoned(), undefined, cue)).toEqual([]);
+    expect(sprayingMissing(FULL, zoned(), { target: 'Oidio', hasOperator: 'urn:a' }, cue)).toEqual([]);
+  });
+  it('are not asked for otherwise, and equipment never is', () => {
+    expect(sprayingMissing(FULL, zoned())).toEqual([]);
+    expect(sprayingMissing({ ...FULL, target: 'Oidio' }, zoned(), undefined, { target: true, hasOperator: false })).toEqual([]);
+  });
+});

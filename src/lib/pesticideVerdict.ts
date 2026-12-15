@@ -1,5 +1,7 @@
 /** The spraying pre-check: what the badge asks the backend and how it reads CUE's verdict (pure helpers). */
 
+import { storedMachine, storedOperator } from './sprayMasters';
+
 export type PesticideValidationStatus =
   | 'idle'
   | 'loading'
@@ -129,10 +131,11 @@ function plain(node: unknown): string {
 
 /** What the completion form does not edit but the record carries: the values stored on the operation. */
 export function storedSprayInputs(op: Record<string, unknown>): Record<'productName' | 'productRegistryRef' |
-  'productRate' | 'productRateUnit' | 'target', string> {
+  'productRate' | 'productRateUnit' | 'target' | 'hasOperator' | 'machine', string> {
   return {
     productName: plain(op.productName), productRegistryRef: plain(op.productRegistryRef),
     productRate: plain(op.productRate), productRateUnit: plain(op.productRateUnit), target: plain(op.target),
+    hasOperator: storedOperator(op.hasOperator), machine: storedMachine(op.machine),
   };
 }
 

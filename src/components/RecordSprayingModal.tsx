@@ -21,9 +21,9 @@ import { localToday } from './RecordOperationModal';
 import { SprayAssessmentFields } from './SprayAssessmentFields';
 import { SprayApplicationFields } from './SprayApplicationFields';
 import { useSprayMasters } from '../hooks/useSprayMasters';
-import type { SprayMasters } from '../lib/sprayMasters';
+import { cueRequired, type SprayMasters } from '../lib/sprayMasters';
 
-const NO_MASTERS: SprayMasters = { equipment: [], applicators: [], loading: true, error: false };
+const NO_MASTERS: SprayMasters = { equipment: [], applicators: [], loading: false, error: false, installed: null };
 
 const API_BASE = `${API_ORIGIN}/api/field-operations`;
 const INPUT = 'mt-0.5 block w-full rounded-md border border-nkz-border bg-nkz-bg px-2 py-1.5 text-sm text-nkz-text-primary focus:outline-none focus:ring-1 focus:ring-nkz-accent-base';
@@ -60,7 +60,8 @@ export function SprayRecordView(p: SprayRecordViewProps) {
   const { t } = useTranslation('field-operations');
   const set = (field: keyof SprayRecordForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     p.onChange({ ...p.form, [field]: e.target.value });
-  const missing = p.form.parcelId ? sprayRecordMissing(p.form, p.standing.data) : [];
+  const cue = cueRequired(p.masters);
+  const missing = p.form.parcelId ? sprayRecordMissing(p.form, p.standing.data, cue) : [];
 
   let body: React.ReactNode;
   if (p.loading) {
@@ -111,7 +112,7 @@ export function SprayRecordView(p: SprayRecordViewProps) {
             </select>
           </label>
         </div>
-        <PestField id="spray-record-target" label={t('recordSpray.target')} value={p.form.target}
+        <PestField id="spray-record-target" label={cue.target ? `${t('recordSpray.targetRequired')}${missing.includes('target') ? ' *' : ''}` : t('recordSpray.target')} value={p.form.target}
           pests={p.validation.pests ?? []} listKey={pestListKey(p.form, p.standing.data)}
           onChange={(target) => p.onChange({ ...p.form, target })} />
         {p.form.parcelId && p.form.date && (
@@ -119,15 +120,15 @@ export function SprayRecordView(p: SprayRecordViewProps) {
             onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} t={t} standing={p.standing} missing={missing} />
         )}
         <SprayApplicationFields idPrefix="spray-record" form={p.form as unknown as Record<string, unknown>}
-          onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} masters={p.masters ?? NO_MASTERS} t={t} />
+          onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} masters={p.masters ?? NO_MASTERS} t={t} missing={missing} />
         <SprayAssessmentFields idPrefix="spray-record" form={p.form as unknown as Record<string, unknown>}
           onChange={(f) => p.onChange(f as unknown as SprayRecordForm)} t={t} />
-        {missing.length > 0 && <p className="text-xs text-nkz-text-muted">{t('sprayLegal.missing')}</p>}
+        {missing.length > 0 && <p className="text-xs text-nkz-text-muted">{t(p.masters?.installed === true ? 'sprayLegal.missingWithCue' : 'sprayLegal.missing')}</p>}
         {p.error && <p role="alert" className="text-sm text-nkz-danger">{p.error}</p>}
       </div>
     );
   }
-  const ready = !p.loading && !p.loadError && !p.saving && canRecordSpraying(p.form, p.standing);
+  const ready = !p.loading && !p.loadError && !p.saving && canRecordSpraying(p.form, p.standing, p.masters);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={p.onClose}>

@@ -114,3 +114,19 @@ describe('efficacy and remarks of a record', () => {
     expect(none.ok && ('efficacy' in none.body || 'notes' in none.body)).toBe(false);
   });
 });
+
+describe('canRecordSpraying with the CUE masters', () => {
+  const ready = { data: zone(), loading: false };
+  const masters = { equipment: [], applicators: [], loading: false, error: false, installed: true };
+  const given = { target: 'Oidio', hasOperator: 'urn:nkz:cue:acme:aplicador:4' };
+  it('waits for them, then asks for pest and applicator only where CUE is installed', () => {
+    expect(canRecordSpraying(filled(given), ready, { ...masters, loading: true })).toBe(false);
+    expect(canRecordSpraying(filled(given), ready, masters)).toBe(true);
+    expect(canRecordSpraying(filled({ ...given, target: '' }), ready, masters)).toBe(false);
+    expect(canRecordSpraying(filled({ ...given, hasOperator: '' }), ready, masters)).toBe(false);
+    const bare = filled({ target: '', hasOperator: '' });
+    expect(canRecordSpraying(bare, ready, { ...masters, installed: false })).toBe(true);
+    expect(canRecordSpraying(bare, ready, { ...masters, installed: null })).toBe(true);
+    expect(canRecordSpraying(filled({ ...given, hasOperator: '' }), ready, { ...masters, error: true })).toBe(true);
+  });
+});

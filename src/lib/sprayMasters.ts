@@ -21,6 +21,23 @@ export interface SprayMasters {
   applicators: SprayApplicator[];
   loading: boolean;
   error: boolean;
+  /** Whether the platform says the tenant has CUE; null when it could not be told (never read as "no"). */
+  installed: boolean | null;
+  /** Read again, after adding an applicator in CUE. */
+  reload?: () => void;
+}
+
+/** What a tenant with CUE is asked for besides the register fields. */
+export interface CueRequired { target: boolean; hasOperator: boolean }
+
+/**
+ * Pest and applicator are compulsory on the web form where the tenant has CUE (owner decision 2026-12-15); the API
+ * takes a spraying without them. An applicator list that could not be read does not stop the record, an empty one does.
+ * Without CUE, or when that could not be told, the form asks for what it always did.
+ */
+export function cueRequired(m: SprayMasters | undefined): CueRequired {
+  const has = m?.installed === true;
+  return { target: has, hasOperator: has && !m.error };
 }
 
 const text = (raw: unknown): string => (typeof raw === 'string' ? raw.trim() : '');
