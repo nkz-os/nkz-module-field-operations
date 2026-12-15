@@ -41,7 +41,8 @@ describe('SprayRecordView', () => {
     const h = view({ masters: { equipment: [{ idmachine: '31/100', nombre: '', iteaf_vigente: true }],
       applicators: [{ ref: 'urn:nkz:cue:acme:aplicador:4', nombre: 'Ana', numero_carne_ropo: 'NA-1', carne_vigente: true }],
       loading: false, error: false, installed: true } });
-    expect(h).toContain('recordSpray.target *');
+    expect(h).toContain('recordSpray.targetRequired *');
+    expect(view()).toContain('recordSpray.target<');  // without CUE it says it is optional
     expect(h).toContain('sprayLegal.missingWithCue');
     expect(h).toContain('id="spray-record-equipment"');
     expect(h).toContain('id="spray-record-applicator"');

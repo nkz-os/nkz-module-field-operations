@@ -60,7 +60,8 @@ export function SprayRecordView(p: SprayRecordViewProps) {
   const { t } = useTranslation('field-operations');
   const set = (field: keyof SprayRecordForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     p.onChange({ ...p.form, [field]: e.target.value });
-  const missing = p.form.parcelId ? sprayRecordMissing(p.form, p.standing.data, cueRequired(p.masters)) : [];
+  const cue = cueRequired(p.masters);
+  const missing = p.form.parcelId ? sprayRecordMissing(p.form, p.standing.data, cue) : [];
 
   let body: React.ReactNode;
   if (p.loading) {
@@ -111,7 +112,7 @@ export function SprayRecordView(p: SprayRecordViewProps) {
             </select>
           </label>
         </div>
-        <PestField id="spray-record-target" label={`${t('recordSpray.target')}${missing.includes('target') ? ' *' : ''}`} value={p.form.target}
+        <PestField id="spray-record-target" label={cue.target ? `${t('recordSpray.targetRequired')}${missing.includes('target') ? ' *' : ''}` : t('recordSpray.target')} value={p.form.target}
           pests={p.validation.pests ?? []} listKey={pestListKey(p.form, p.standing.data)}
           onChange={(target) => p.onChange({ ...p.form, target })} />
         {p.form.parcelId && p.form.date && (

@@ -356,6 +356,7 @@ const en = {
     productRate: 'Dose',
     productRateUnit: 'Unit',
     target: 'Pest or agent (optional)',
+    targetRequired: 'Pest or agent',
     success: 'Treatment recorded: {{product}} on {{parcel}} ({{date}})',
     error: {
       invalid_text: 'A text field is too long or has characters that are not allowed.',
@@ -904,6 +905,7 @@ const es = {
     productRate: 'Dosis',
     productRateUnit: 'Unidad',
     target: 'Plaga o agente (opcional)',
+    targetRequired: 'Plaga o agente',
     success: 'Tratamiento anotado: {{product}} en {{parcel}} ({{date}})',
     error: {
       invalid_text: 'Un texto es demasiado largo o lleva caracteres no permitidos.',
