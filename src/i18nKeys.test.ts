@@ -126,3 +126,19 @@ describe('treated seed strings', () => {
     expect(keys(spanish.seed).sort()).toEqual(en);
   });
 });
+
+describe('every string the code asks for by its whole key', () => {
+  const sources = import.meta.glob('./**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  const asked = new Set(Object.entries(sources).filter(([file]) => !/\.test\.tsx?$/.test(file))
+    // t('key') and t(condition ? 'one.key' : 'other.key')
+    .flatMap(([, text]) => [...text.matchAll(/\bt\(\s*'([\w.]+)'|\bt\([^'()]*\?\s*'([\w.]+)'\s*:\s*'([\w.]+)'|\bt\(\w+ === '\w+' \? '([\w.]+)' : '([\w.]+)'/g)]
+      .flatMap((m) => m.slice(1).filter((k): k is string => !!k))));
+  it('finds the ones chosen by a condition', () => expect(asked).toContain('sensorOp.replaceSensor'));
+  it('finds the keys', () => expect(asked.size).toBeGreaterThan(200));
+  for (const lang of ['en', 'es']) {
+    it(`has it in ${lang}`, () => {
+      const known = new Set(keys((resources as Record<string, unknown>)[lang]));
+      expect([...asked].filter((k) => !known.has(k) && !known.has(`${k}_one`)).sort()).toEqual([]);
+    });
+  }
+});
