@@ -4,6 +4,32 @@ import { i18n } from '@nekazari/sdk';
 const NS = 'field-operations';
 
 const en = {
+  errorLoading: 'The operations could not be loaded.',
+  photo: {
+    label: 'Photo of the product label',
+    dropOrClick: 'Choose a photo of the label',
+    uploading: 'Uploading…',
+    uploaded: 'Photo saved',
+    change: 'Change photo',
+    fileTooLarge: 'The photo is larger than 10 MB.',
+    invalidType: 'Only JPG, PNG or HEIC photos are accepted.',
+    uploadError: 'The photo could not be saved. Try again.',
+  },
+  sensorOp: {
+    possibleDuplicate: 'This irrigation, measured by a sensor, may be the same as one recorded by hand.',
+    keepBoth: 'Keep both',
+    revoke: 'Cancel the sensor record',
+    replaceSensor: 'Keep mine and cancel the sensor record',
+    correct: 'Correct the dose',
+    newDose: 'Correct dose (L/ha)',
+    reason: 'Reason',
+    reasonRequired: 'Write the reason.',
+    doseInvalid: 'The dose must be a number greater than 0.',
+    confirmCorrect: 'Save the correction',
+    confirmRevoke: 'Cancel the record',
+    duplicateOnComplete: 'A sensor has already recorded an irrigation that day ({{dose}} L/ha). It may be the same one.',
+    duplicateOnCompleteNoDose: 'A sensor has already recorded an irrigation that day. It may be the same one.',
+  },
   retry: 'Retry',
   seed: {
     treated: 'Treated seed?',
@@ -90,6 +116,7 @@ const en = {
     noData: 'Manual mode: no ISOBUS telemetry connected',
   },
   form: {
+    completedOn: 'Date it was done',
     title: 'Operation Data',
     readOnly: 'This operation is read-only',
     complete: 'Complete operation',
@@ -549,6 +576,32 @@ const en = {
 };
 
 const es = {
+  errorLoading: 'No se han podido cargar las operaciones.',
+  photo: {
+    label: 'Foto de la etiqueta del producto',
+    dropOrClick: 'Elige una foto de la etiqueta',
+    uploading: 'Subiendo…',
+    uploaded: 'Foto guardada',
+    change: 'Cambiar la foto',
+    fileTooLarge: 'La foto pesa más de 10 MB.',
+    invalidType: 'Solo se admiten fotos JPG, PNG o HEIC.',
+    uploadError: 'No se ha podido guardar la foto. Inténtalo otra vez.',
+  },
+  sensorOp: {
+    possibleDuplicate: 'Este riego, medido por un sensor, puede ser el mismo que otro apuntado a mano.',
+    keepBoth: 'Conservar los dos',
+    revoke: 'Anular el del sensor',
+    replaceSensor: 'Conservar el mío y anular el del sensor',
+    correct: 'Corregir la dosis',
+    newDose: 'Dosis correcta (L/ha)',
+    reason: 'Motivo',
+    reasonRequired: 'Escribe el motivo.',
+    doseInvalid: 'La dosis tiene que ser un número mayor que 0.',
+    confirmCorrect: 'Guardar la corrección',
+    confirmRevoke: 'Anular el registro',
+    duplicateOnComplete: 'Un sensor ya ha registrado un riego ese día ({{dose}} L/ha). Puede ser el mismo.',
+    duplicateOnCompleteNoDose: 'Un sensor ya ha registrado un riego ese día. Puede ser el mismo.',
+  },
   seed: {
     treated: '¿Semilla tratada?',
     product: 'Producto del tratamiento de la semilla',
@@ -635,6 +688,7 @@ const es = {
     noData: 'Modo manual: sin telemetría ISOBUS conectada',
   },
   form: {
+    completedOn: 'Fecha en que se hizo',
     title: 'Datos de la Operación',
     readOnly: 'Esta operación es de solo lectura',
     complete: 'Completar operación',
