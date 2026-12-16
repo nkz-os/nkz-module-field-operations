@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@nekazari/product-picker": "https://github.com/nkz-os/nkz/releases/download/product-picker-v0.1.0/nekazari-product-picker-0.1.0.tgz",
     "@nekazari/sdk": "^1.0.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

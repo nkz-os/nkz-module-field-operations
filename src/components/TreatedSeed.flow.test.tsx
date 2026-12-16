@@ -56,7 +56,7 @@ async function put(id: string, value: string) {
 async function fillSeed(prefix: string) {
   await click(`${prefix}-treated`);
   await put(`${prefix}-product-0`, 'HILEO NT');
-  await put(`${prefix}-registry-0`, 'ES-00599');
+  await put(`${prefix}-product-0-number`, 'ES-00599');
   await put(`${prefix}-batch`, 'L-7');
   await put(`${prefix}-quantity`, '180');
 }

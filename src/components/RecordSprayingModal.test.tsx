@@ -29,7 +29,7 @@ describe('SprayRecordView', () => {
     expect(h).toContain('Soto Alto');
     expect(h).toContain('max="2026-12-04"');
     expect(h).toContain('id="spray-record-product"');
-    expect(h).toContain('id="spray-record-registry"');
+    expect(h).toContain('id="spray-record-product-number"');
     expect(h).toContain('id="spray-record-unit"');
     expect(h).toContain('kg/ha');
     expect(h).toContain('id="spray-crop-single"');
@@ -55,7 +55,7 @@ describe('SprayRecordView', () => {
   });
   it('marks the missing register fields and keeps submit disabled', () => {
     const h = view();
-    expect(h).toContain('recordSpray.productRegistryRef *');
+    expect(h).toContain('productPicker.number *');
     expect(h).toContain('sprayLegal.missing');
     expect(h).toMatch(/id="spray-record-submit"[^>]*\sdisabled=""/);
   });

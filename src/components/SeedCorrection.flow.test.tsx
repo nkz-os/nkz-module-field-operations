@@ -87,7 +87,7 @@ describe('correct the treated seed of a completed sowing', () => {
     const onSaved = await show();
     await click('seed-correction-open');
     expect(el<HTMLInputElement>('seed-correction-product-0')!.value).toBe('SYSTIVA');
-    expect(el<HTMLInputElement>('seed-correction-registry-0')!.value).toBe('25874');
+    expect(el<HTMLInputElement>('seed-correction-product-0-number')!.value).toBe('25874');
     expect(el<HTMLInputElement>('seed-correction-product-1')!.value).toBe('Casero');
     expect(el<HTMLInputElement>('seed-correction-batch')!.value).toBe('L-1');
     await put('seed-correction-batch', 'L-2');

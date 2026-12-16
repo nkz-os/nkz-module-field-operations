@@ -1,7 +1,6 @@
 import React from 'react';
 import { useTranslation } from '@nekazari/sdk';
-import { useProductSearch } from '../hooks/useProductSearch';
-import type { ProductFields } from '../lib/productCatalog';
+import type { ProductFields } from '../lib/productCatalogue';
 import { EMPTY_PRODUCT, MAX_PRODUCTS, type TreatedSeedForm } from '../lib/treatedSeed';
 import { ProductField } from './ProductField';
 
@@ -12,19 +11,9 @@ function SeedProductRow({ id, index, fields, onChange, onRemove }: {
   id: string; index: number; fields: ProductFields; onChange: (f: ProductFields) => void; onRemove?: () => void;
 }) {
   const { t } = useTranslation('field-operations');
-  const products = useProductSearch({ query: fields.productName });
   return (
     <div className="rounded-md border border-nkz-border p-2 space-y-2">
-      <ProductField id={`${id}-product-${index}`} label={t('seed.product')} fields={fields} products={products}
-        onChange={onChange} />
-      <label className="block">
-        <span className={LABEL}>{t('seed.registryNumber')}</span>
-        <input id={`${id}-registry-${index}`} type="text" value={fields.productRegistryRef}
-          onChange={(e) => onChange({ ...fields, productRegistryRef: e.target.value })} className={INPUT} />
-        {fields.productName.trim() && !fields.productRegistryRef.trim() && (
-          <span className="text-xs text-nkz-text-muted">{t('seed.freeTextNotice')}</span>
-        )}
-      </label>
+      <ProductField id={`${id}-product-${index}`} label={t('seed.product')} fields={fields} use="seed" onChange={onChange} />
       {onRemove && (
         <button type="button" onClick={onRemove} className="text-xs text-nkz-text-muted hover:underline">
           {t('seed.removeProduct')}

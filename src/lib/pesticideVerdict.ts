@@ -139,6 +139,16 @@ export function storedSprayInputs(op: Record<string, unknown>): Record<'productN
   };
 }
 
+/**
+ * The product a spraying already names, to open its form on it ({} when it names none): shown and corrected as one,
+ * never a name typed here with the number stored for another product.
+ */
+export function storedProduct(op: Record<string, unknown>): Record<string, unknown> {
+  if (plain(op.operationType) !== 'spraying') return {};
+  const { productName, productRegistryRef } = storedSprayInputs(op);
+  return productName || productRegistryRef ? { productName, productRegistryRef } : {};
+}
+
 export function causeKey(cause: string | null | undefined): string {
   return (KNOWN_CAUSES as readonly string[]).includes(cause ?? '') ? `spraying.cause.${cause}` : 'spraying.cause.other';
 }
