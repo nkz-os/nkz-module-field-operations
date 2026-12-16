@@ -4,7 +4,6 @@ import { PestField } from './PestField';
 import { ProductField } from './ProductField';
 import { SprayApplicationFields } from './SprayApplicationFields';
 import { usePesticideValidation } from '../hooks/usePesticideValidation';
-import { useProductSearch } from '../hooks/useProductSearch';
 import { useSprayMasters } from '../hooks/useSprayMasters';
 import { loadStandingCrops, useStandingCrops } from '../hooks/useStandingCrops';
 import { SPRAY_UNITS } from '../lib/recordSpraying';
@@ -43,7 +42,6 @@ export function SprayCorrection({ operationId, apiBase, t, reload, onSaved }: Pr
   const [parcelId, setParcelId] = useState('');
   const [timeZone, setTimeZone] = useState<string | null>(null);
   const standing = useStandingCrops(open ? parcelId : '', open ? form.date : '');
-  const products = useProductSearch({ query: open ? form.productName : '', cropId: form.crop_id });
   const validation = usePesticideValidation({
     parcelId, productName: form.productName, registryRef: form.productRegistryRef, cropId: form.crop_id, date: form.date,
     dose: form.productRate, unit: form.productRateUnit, target: form.target, ready: open,
@@ -135,11 +133,10 @@ export function SprayCorrection({ operationId, apiBase, t, reload, onSaved }: Pr
               {crops.map((c) => <option key={c.crop_id} value={c.crop_id}>{c.name || c.species || c.crop_id}</option>)}
             </select>
           </label>
-          <ProductField id="spray-correction-product" label={t('recordSpray.productName')} products={products}
+          <ProductField id="spray-correction-product" label={t('recordSpray.productName')} cropId={form.crop_id || undefined}
             fields={{ productName: form.productName, productRegistryRef: form.productRegistryRef }}
             onChange={(f) => setForm((prev) => ({ ...prev, ...f }))} />
           <PesticideValidationBadge validation={validation} t={t} />
-          {input('registry', 'productRegistryRef', t('recordSpray.productRegistryRef'))}
           <div className="grid grid-cols-2 gap-2">
             {input('rate', 'productRate', t('recordSpray.productRate'), { inputMode: 'decimal' })}
             <label className="block">

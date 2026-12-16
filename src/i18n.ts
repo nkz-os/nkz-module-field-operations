@@ -1,3 +1,4 @@
+import { productPickerLocales } from '@nekazari/product-picker';
 import { i18n } from '@nekazari/sdk';
 
 const NS = 'field-operations';
@@ -7,8 +8,6 @@ const en = {
   seed: {
     treated: 'Treated seed?',
     product: 'Seed treatment product',
-    registryNumber: 'Registry number (MAPA)',
-    freeTextNotice: 'Without a registry number it is kept as free text; the CUE shows it with a notice.',
     addProduct: '+ Add another product',
     removeProduct: 'Remove product',
     batch: 'Seed lot (required)',
@@ -352,7 +351,6 @@ const en = {
     parcel: 'Parcel',
     noParcels: 'No parcel can be read right now.',
     productName: 'Product (commercial name)',
-    productRegistryRef: 'Registry number',
     productRate: 'Dose',
     productRateUnit: 'Unit',
     target: 'Pest or agent (optional)',
@@ -397,7 +395,6 @@ const en = {
     productName: 'Product name',
     productRate: 'Dose',
     productRateUnit: 'Dose unit',
-    productRegistryRef: 'Registry # (ROPO)',
     target: 'Pest or agent',
     applicationMethod: 'Application method',
     foliar: 'Foliar',
@@ -555,8 +552,6 @@ const es = {
   seed: {
     treated: '¿Semilla tratada?',
     product: 'Producto del tratamiento de la semilla',
-    registryNumber: 'Nº de registro (MAPA)',
-    freeTextNotice: 'Sin nº de registro se guarda como texto libre; el CUE lo muestra con un aviso.',
     addProduct: '+ Añadir otro producto',
     removeProduct: 'Quitar producto',
     batch: 'Lote de la semilla (obligatorio)',
@@ -901,7 +896,6 @@ const es = {
     parcel: 'Parcela',
     noParcels: 'Ahora mismo no se puede leer ninguna parcela.',
     productName: 'Producto (nombre comercial)',
-    productRegistryRef: 'Nº de registro',
     productRate: 'Dosis',
     productRateUnit: 'Unidad',
     target: 'Plaga o agente (opcional)',
@@ -946,7 +940,6 @@ const es = {
     productName: 'Nombre del producto',
     productRate: 'Dosis',
     productRateUnit: 'Unidad de la dosis',
-    productRegistryRef: 'Nº Registro (ROPO)',
     target: 'Plaga o agente',
     applicationMethod: 'Método de aplicación',
     foliar: 'Foliar',
@@ -1612,12 +1605,16 @@ const pt = {
   },
 };
 
-export const resources = { en, es, ca, eu, fr, pt };
+const { en: pickerEn, es: pickerEs } = productPickerLocales;
+const enAll = { ...en, productPicker: pickerEn };
+const esAll = { ...es, productPicker: pickerEs };
+
+export const resources = { en: enAll, es: esAll, ca, eu, fr, pt };
 
 function registerFieldOperationsTranslations(): void {
   if (!i18n || typeof (i18n as { addResourceBundle?: unknown }).addResourceBundle !== 'function') return;
-  i18n.addResourceBundle('en', NS, en, true, true);
-  i18n.addResourceBundle('es', NS, es, true, true);
+  i18n.addResourceBundle('en', NS, enAll, true, true);
+  i18n.addResourceBundle('es', NS, esAll, true, true);
   i18n.addResourceBundle('ca', NS, ca, true, true);
   i18n.addResourceBundle('eu', NS, eu, true, true);
   i18n.addResourceBundle('fr', NS, fr, true, true);

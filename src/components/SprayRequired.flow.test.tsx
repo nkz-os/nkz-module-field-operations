@@ -78,7 +78,7 @@ describe('record a spraying', () => {
     await put('spray-record-parcel', PARCEL);
     await settle();
     await put('spray-record-product', 'Producto A');
-    await put('spray-record-registry', 'ES-00001');
+    await put('spray-record-product-number', 'ES-00001');
     await put('spray-record-rate', '1,5');
     await put('spray-record-unit', 'L/ha');
     await put('spray-treated-area', '2');
@@ -138,9 +138,7 @@ describe('complete a spraying', () => {
     await act(async () => { root.render(<OperationDetail operation={operation} onClose={() => {}} onSaved={() => {}} />); });
     await settle();
     await put('spray-treated-area', '2');
-    const registry = [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith('fields.productRegistryRef'))!.querySelector('input')!;
-    registry.id = 'registry';
-    await put('registry', 'ES-00001');
+    await put('spray-complete-product-number', 'ES-00001');
   }
   const ready = () => !el<HTMLButtonElement>('operation-complete-btn')!.disabled;
 

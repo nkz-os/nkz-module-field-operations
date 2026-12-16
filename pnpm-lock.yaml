@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@nekazari/product-picker':
+        specifier: https://github.com/nkz-os/nkz/releases/download/product-picker-v0.1.0/nekazari-product-picker-0.1.0.tgz
+        version: https://github.com/nkz-os/nkz/releases/download/product-picker-v0.1.0/nekazari-product-picker-0.1.0.tgz(react@18.3.1)
       '@nekazari/sdk':
         specifier: ^1.0.3
         version: 1.1.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -537,6 +540,15 @@ packages:
       '@nekazari/sdk': '>=1.1.0'
       '@tanstack/react-query': '>=5.0.0'
       react: '>=18.0.0'
+
+  '@nekazari/product-picker@https://github.com/nkz-os/nkz/releases/download/product-picker-v0.1.0/nekazari-product-picker-0.1.0.tgz':
+    resolution: {tarball: https://github.com/nkz-os/nkz/releases/download/product-picker-v0.1.0/nekazari-product-picker-0.1.0.tgz}
+    version: 0.1.0
+    peerDependencies:
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@nekazari/sdk@1.1.0':
     resolution: {integrity: sha512-DkMbtXWpqvncq6sl/fYL/KnoVtvQ9mVUU3p9I6nGkXf3OMINHRoBKbv7Oosc53TbgpEVveKFasbMs78jKZSTFA==}
@@ -1971,6 +1983,10 @@ snapshots:
       '@tanstack/react-query': 5.100.10(react@18.3.1)
       react: 18.3.1
       zod: 3.25.76
+
+  '@nekazari/product-picker@https://github.com/nkz-os/nkz/releases/download/product-picker-v0.1.0/nekazari-product-picker-0.1.0.tgz(react@18.3.1)':
+    optionalDependencies:
+      react: 18.3.1
 
   '@nekazari/sdk@1.1.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:

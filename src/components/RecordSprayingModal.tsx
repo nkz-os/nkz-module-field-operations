@@ -11,8 +11,6 @@ import { usePesticideValidation, type PesticideValidationState } from '../hooks/
 import PesticideValidationBadge from './PesticideValidationBadge';
 import { PestField } from './PestField';
 import { ProductField } from './ProductField';
-import { useProductSearch } from '../hooks/useProductSearch';
-import type { CatalogProduct } from '../lib/productCatalog';
 import { SprayLegalFields } from './OperationDetail';
 import { registrationOf, type RegistrationOutcome } from '../lib/registration';
 import RegistrationResult from './RegistrationResult';
@@ -37,8 +35,8 @@ export interface SprayRecordViewProps {
   today: string;
   standing: StandingCropsState;
   validation: PesticideValidationState;
-  /** Catalogue suggestions for the product name (none while nothing is searched). */
-  products?: CatalogProduct[];
+  /** The crop the treatment is for, when known. */
+  cropId?: string;
   /** CUE equipment and applicators offered (none until loaded). */
   masters?: SprayMasters;
   saving: boolean;
@@ -89,15 +87,11 @@ export function SprayRecordView(p: SprayRecordViewProps) {
           <span className={LABEL}>{t('record.date')}</span>
           <input id="spray-record-date" type="date" max={p.today} value={p.form.date} onChange={set('date')} className={INPUT} />
         </label>
-        <ProductField id="spray-record-product" label={t('recordSpray.productName')} products={p.products ?? []}
+        <ProductField id="spray-record-product" label={t('recordSpray.productName')} cropId={p.cropId}
+          numberRequired={missing.includes('productRegistryRef')}
           fields={{ productName: p.form.productName, productRegistryRef: p.form.productRegistryRef }}
           onChange={(f) => p.onChange({ ...p.form, ...f })} />
         <PesticideValidationBadge validation={p.validation} t={t} />
-        <label className="block">
-          <span className={LABEL}>{t('recordSpray.productRegistryRef')}{missing.includes('productRegistryRef') ? ' *' : ''}</span>
-          <input id="spray-record-registry" type="text" value={p.form.productRegistryRef} onChange={set('productRegistryRef')}
-            className={INPUT} />
-        </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className={LABEL}>{t('recordSpray.productRate')}</span>
@@ -176,7 +170,6 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
   const clientId = useRef<string>(newClientId());
   const standing = useStandingCrops(form.parcelId || undefined, form.date);
   const cropId = chosenCrop(form as unknown as Record<string, unknown>, standing.data) || undefined;
-  const products = useProductSearch({ query: form.productName, cropId });
   const masters = useSprayMasters();
   const validation = usePesticideValidation({
     parcelId: form.parcelId || undefined, productName: form.productName, registryRef: form.productRegistryRef,
@@ -242,7 +235,7 @@ const RecordSprayingModal: React.FC<Props> = ({ onClose, onRecorded }) => {
   }
   return (
     <SprayRecordView loading={loading} loadError={loadError} parcels={parcels} form={form} today={localToday()}
-      standing={standing} validation={validation} products={products} masters={masters} saving={saving} error={error} onChange={change}
+      standing={standing} validation={validation} cropId={cropId} masters={masters} saving={saving} error={error} onChange={change}
       onSubmit={() => void submit()} onClose={onClose} onRetry={() => void load()} />
   );
 };

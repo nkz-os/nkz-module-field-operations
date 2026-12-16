@@ -1,42 +1,50 @@
-import React, { useState } from 'react';
-import {
-  optionValue, productInputChange, type CatalogProduct, type ProductFields,
-} from '../lib/productCatalog';
-
-const INPUT = 'mt-0.5 block w-full rounded-md border border-nkz-border bg-nkz-bg px-2 py-1.5 text-sm text-nkz-text-primary focus:outline-none focus:ring-1 focus:ring-nkz-accent-base';
-const LABEL = 'text-xs font-medium text-nkz-text-muted';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from '@nekazari/sdk';
+import type { UsedProduct } from '@nekazari/product-picker';
+import { ProductPicker, useCatalogue, useCoverage } from '@nekazari/product-picker/react';
+import { loadUsedProducts, productStore, type ProductFields } from '../lib/productCatalogue';
 
 export interface ProductFieldProps {
+  /** Id of the name input; the number's is `<id>-number`. */
   id: string;
   label: string;
   fields: ProductFields;
-  /** Catalogue products matching the typed text (useProductSearch). */
-  products: CatalogProduct[];
   /** Name and number together: two separate updates of the same form would lose one. */
   onChange: (fields: ProductFields) => void;
+  /** The crop sprayed: its authorised products come first. */
+  cropId?: string;
+  /** What the product is for. Seed has no crop group and no used products: the sprayings' are not seed's. */
+  use?: 'spraying' | 'seed';
+  numberRequired?: boolean;
 }
 
-/** Product name suggesting the catalogue's authorised products; picking one also fills the registry number. */
-export function ProductField(p: ProductFieldProps) {
-  const listId = `${p.id}-list`;
-  const hasList = p.products.length > 0;
-  // The product whose number the picker filled, to clear that number when the name moves away from it.
-  const [filled, setFilled] = useState<CatalogProduct | null>(null);
+const NONE: UsedProduct[] = [];
+
+function useUsedProducts(wanted: boolean): UsedProduct[] {
+  const [used, setUsed] = useState<UsedProduct[]>(NONE);
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let current = true;
+    loadUsedProducts()
+      .then((products) => { if (current) setUsed(products); })
+      // Only an order of preference: the same products are in the catalogue.
+      .catch((err) => console.warn('[field-operations] used products not read', err));
+    return () => { current = false; };
+  }, [wanted]);
+  return used;
+}
+
+/** A phytosanitary product and its registry number, chosen from the MAPA catalogue or typed. */
+export function ProductField({ id, label, fields, onChange, cropId, use = 'spraying', numberRequired = false }: ProductFieldProps) {
+  const { t } = useTranslation('field-operations');
+  const catalogue = useCatalogue(productStore);
+  const coverage = useCoverage(productStore, use === 'spraying' ? cropId : undefined);
+  const used = useUsedProducts(use === 'spraying');
+  const value = useMemo(
+    () => ({ name: fields.productName, number: fields.productRegistryRef }), [fields.productName, fields.productRegistryRef]);
   return (
-    <label className="block">
-      <span className={LABEL}>{p.label}</span>
-      <input id={p.id} type="text" value={p.fields.productName} list={hasList ? listId : undefined} autoComplete="off"
-        onChange={(e) => {
-          const next = productInputChange(e.target.value, p.products, p.fields, filled);
-          setFilled(next.filled);
-          p.onChange(next.fields);
-        }}
-        className={INPUT} />
-      {hasList && (
-        <datalist id={listId}>
-          {p.products.map((x) => <option key={x.registry} value={optionValue(x)} />)}
-        </datalist>
-      )}
-    </label>
+    <ProductPicker id={id} label={label} value={value} catalogue={catalogue} coverage={coverage} used={used} t={t}
+      onRetry={() => void productStore.refresh()} required={{ number: numberRequired }}
+      onChange={({ name, number }) => onChange({ productName: name, productRegistryRef: number })} />
   );
 }

@@ -3,7 +3,7 @@
  * The server records one use per product and registers it in CUE; a product without a registry
  * number is kept as free text and CUE shows it with a notice.
  */
-import type { ProductFields } from './productCatalog';
+import type { ProductFields } from './productCatalogue';
 
 export interface TreatedSeedForm {
   treated: boolean;

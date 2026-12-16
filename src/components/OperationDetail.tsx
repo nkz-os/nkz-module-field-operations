@@ -6,10 +6,9 @@ import PlanSummaryPanel from './PlanSummaryPanel';
 import { campaignOf, operationDay } from '../lib/planSummary';
 import PesticideValidationBadge from './PesticideValidationBadge';
 import { usePesticideValidation } from '../hooks/usePesticideValidation';
-import { useProductSearch } from '../hooks/useProductSearch';
 import { PestField } from './PestField';
 import { ProductField } from './ProductField';
-import { storedSprayInputs } from '../lib/pesticideVerdict';
+import { storedProduct, storedSprayInputs } from '../lib/pesticideVerdict';
 import { SPRAY_UNITS } from '../lib/recordSpraying';
 import { SprayApplicationFields } from './SprayApplicationFields';
 import { useSprayMasters } from '../hooks/useSprayMasters';
@@ -233,8 +232,7 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
     return own || stored?.[k] || '';
   };
   const cropId = chosenCrop(form, standing?.data ?? null) || undefined;
-  const typedName = typeof form.productName === 'string' ? form.productName : '';
-  const products = useProductSearch({ query: typedName, cropId });
+  const typed = (k: string) => (typeof form[k] === 'string' ? form[k] as string : '');
   const validation = usePesticideValidation({
     parcelId, productName: value('productName'), registryRef: value('productRegistryRef'),
     cropId, date: day,
@@ -244,8 +242,9 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
 
   return (
     <div className="grid grid-cols-1 gap-3">
-      <ProductField id="spray-complete-product" label={t('fields.productName')} products={products}
-        fields={{ productName: typedName, productRegistryRef: typeof form.productRegistryRef === 'string' ? form.productRegistryRef : '' }}
+      <ProductField id="spray-complete-product" label={t('fields.productName')} cropId={cropId}
+        numberRequired={missing.includes('productRegistryRef')}
+        fields={{ productName: typed('productName'), productRegistryRef: typed('productRegistryRef') }}
         onChange={(f) => onChange({ ...form, ...f })} />
       <PesticideValidationBadge validation={validation} t={t} />
       <FieldInput label={t('fields.productRate')} field="productRate" type="number" form={form} onChange={onChange} t={t} />
@@ -261,8 +260,6 @@ function SprayingFields({ form, onChange, t, parcelId, standing, missing = [], d
         value={typeof form.target === 'string' ? form.target : value('target')}
         pests={validation.pests ?? []} listKey={`${value('productRegistryRef')}|${value('productName')}|${cropId ?? ''}`}
         onChange={(target) => onChange({ ...form, target })} />
-      <FieldInput label={`${t('fields.productRegistryRef')}${missing.includes('productRegistryRef') ? ' *' : ''}`}
-        field="productRegistryRef" form={form} onChange={onChange} t={t} />
       <FieldSelect
         label={t('fields.applicationMethod')}
         field="applicationMethod"
@@ -520,7 +517,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
   const operation = reread?.id === given.id ? reread : startedHere ? asStarted(given, startedHere) : given;
   const [starting, setStarting]                 = useState(false);
 
-  const [form, setForm]                         = useState<Record<string, unknown>>({});
+  const [form, setForm]                         = useState<Record<string, unknown>>(() => storedProduct(given as unknown as Record<string, unknown>));
   const [parcelAreaHa, setParcelAreaHa]         = useState<number>(0);
   const [showExtrapolate, setShowExtrapolate]   = useState(false);
   const [saving, setSaving]                     = useState(false);

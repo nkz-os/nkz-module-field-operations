@@ -27,7 +27,7 @@ describe('RecordFormView', () => {
     expect(off).not.toContain('seed.batch');
     const on = view({ seed: { ...seed, treated: true, products: [{ productName: 'Casera', productRegistryRef: '' }] },
       onSeedChange: () => {} });
-    for (const k of ['seed.product', 'seed.registryNumber', 'seed.batch', 'seed.quantity', 'seed.freeTextNotice']) {
+    for (const k of ['seed.product', 'productPicker.number', 'seed.batch', 'seed.quantity']) {
       expect(on).toContain(k);
     }
     expect(view({ kind: 'harvesting', seed, onSeedChange: () => {} })).not.toContain('seed.treated');
