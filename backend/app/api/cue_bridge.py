@@ -14,7 +14,7 @@ from .. import config
 from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET, SEED_USE_OPERATION_TYPE
 from ..orion_ops import get_entity
 from ..services import spray_correction
-from ..services.cue_client import list_products
+from ..services.cue_client import list_products, read_catalogue
 from ..services.pesticide_validation import crop_identity
 from ..services.record import standing_cycles
 from ..services.record_types import RecordError, operator_ref, spray_assessment, spray_equipment
@@ -41,6 +41,47 @@ def _get_tenant(request: Request) -> str:
 def _get_roles(request: Request) -> list:
     raw = request.headers.get("X-User-Roles", "")
     return [r.strip() for r in raw.split(",") if r.strip()]
+
+
+def _crop_identity(tenant_id: str, crop_ref: str) -> tuple[Optional[str], Optional[str]]:
+    """(EPPO code, name) of the chosen crop, (None, None) when it has neither or is gone. 502 when unreadable:
+    reported as a failure, never as "no product"."""
+    try:
+        crop = get_entity(tenant_id, crop_ref)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("cue catalogue: crop unreadable tenant=%s crop=%s: %s", tenant_id, crop_ref, exc)
+        raise HTTPException(502, "Crop unreadable") from exc
+    return crop_identity(crop) if crop else (None, None)
+
+
+def _catalogue(route: str, params: dict, tenant_id: str) -> dict:
+    try:
+        return read_catalogue(route, params, tenant_id)
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("cue catalogue: %s unavailable tenant=%s: %s", route, tenant_id, exc)
+        raise HTTPException(502, "CUE catalogue unavailable") from exc
+
+
+@router.get("/catalogo")
+def compact_catalogue(request: Request, version: str = Query("")):
+    """The official product catalogue, compact, to search it on the device; ``version`` is the one it has.
+
+    A public register: it needs a session, not CUE installed. Plain ``def``: blocking calls, thread pool."""
+    return _catalogue("compacto", {"version": version.strip()} if version.strip() else {}, _get_tenant(request))
+
+
+@router.get("/catalogo/cobertura")
+def crop_coverage(request: Request, crop_id: str = Query("")):
+    """The products authorised for a crop of this tenant, by the rules CUE judges the record with."""
+    tenant_id, crop_ref = _get_tenant(request), crop_id.strip()
+    if not crop_ref:
+        raise HTTPException(status_code=400, detail={"code": "crop_required"})
+    eppo, name = _crop_identity(tenant_id, crop_ref)
+    if not eppo and not name:
+        # Nothing to match it on: said as such, never as a crop without products.
+        return {"version": None, "cultivo_reconocido": False, "autorizados": [], "dudosos": []}
+    params = {k: v for k, v in (("cultivo_eppo", eppo), ("cultivo", name)) if v}
+    return _catalogue("cobertura", params, tenant_id)
 
 
 @router.get("/productos-autorizados")
@@ -70,12 +111,7 @@ def list_authorized_products(
     crop_ref = (crop_id or "").strip()
     if crop_ref:
         # The chosen crop narrows the list as the record will be judged: its EPPO code first, else its name.
-        try:
-            crop = get_entity(tenant_id, crop_ref)
-        except Exception as exc:  # noqa: BLE001 — reported as a failed list, never as "no product"
-            logger.warning("productos-autorizados: crop unreadable tenant=%s crop=%s: %s", tenant_id, crop_ref, exc)
-            raise HTTPException(502, "Crop unreadable") from exc
-        eppo, name = crop_identity(crop) if crop else (None, None)
+        eppo, name = _crop_identity(tenant_id, crop_ref)
         if not eppo and not name:
             # Never an unfiltered list for a crop that cannot be matched: it would offer products of other crops.
             logger.info("productos-autorizados: crop without EPPO code or name tenant=%s crop=%s", tenant_id, crop_ref)

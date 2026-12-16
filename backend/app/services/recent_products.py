@@ -50,8 +50,9 @@ def _row(kind: str, op: dict) -> dict | None:
     day = _day(op)
     if kind == "spraying":
         name, rate, unit = _text(op.get("productName")), _num(op.get("productRate")), _text(op.get("productRateUnit"))
+        registry = {"registryRef": (_text(op.get("productRegistryRef")) or "").strip() or None}
     else:
-        name = _text(op.get("fertilizerType"))
+        name, registry = _text(op.get("fertilizerType")), {}
         rate, unit = _num(op.get("fertilizerRateInput")), _text(op.get("fertilizerRateUnit"))
         if rate is None:
             rate = _num(op.get("fertilizerRate"))
@@ -59,15 +60,15 @@ def _row(kind: str, op: dict) -> dict | None:
     if not name or not day:
         return None
     return {"name": " ".join(name.split()), "lastRate": rate,
-            "lastUnit": unit, "lastUsed": day}
+            "lastUnit": unit, "lastUsed": day, **registry}
 
 
 def _group(kind: str, ops: list[dict]) -> list[dict]:
     rows = [r for r in (_row(kind, o) for o in ops) if r]
     rows.sort(key=lambda r: r["lastUsed"], reverse=True)  # stable: newest spelling wins
     seen: dict[str, dict] = {}
-    for r in rows:
-        seen.setdefault(r["name"].lower(), r)
+    for r in rows:  # one product per registry number; by name where the operation has none
+        seen.setdefault(r.get("registryRef") or r["name"].lower(), r)
     return list(seen.values())
 
 

@@ -65,9 +65,9 @@ def test_newest_first_with_rate_unit_and_date(env):
     body = get(kind="spraying").json()
     assert body["kind"] == "spraying"
     assert body["products"] == [
-        {"name": "B", "lastRate": 2, "lastUnit": "kg/ha", "lastUsed": "2026-10-28"},
-        {"name": "C", "lastRate": None, "lastUnit": None, "lastUsed": "2026-05-02"},
-        {"name": "A", "lastRate": 1.5, "lastUnit": "L/ha", "lastUsed": "2026-03-01"}]
+        {"name": "B", "lastRate": 2, "lastUnit": "kg/ha", "lastUsed": "2026-10-28", "registryRef": None},
+        {"name": "C", "lastRate": None, "lastUnit": None, "lastUsed": "2026-05-02", "registryRef": None},
+        {"name": "A", "lastRate": 1.5, "lastUnit": "L/ha", "lastUsed": "2026-03-01", "registryRef": None}]
 
 
 def test_grouping_ignores_case_and_spaces_keeps_latest_spelling(env):
@@ -75,7 +75,7 @@ def test_grouping_ignores_case_and_spaces_keeps_latest_spelling(env):
                   spray("Glifosato 36", "2026-06-01T00:00:00Z", 2, "L/ha"),
                   spray(" GLIFOSATO   36 ", "2026-03-01T00:00:00Z", 3, "L/ha")]
     [p] = get(kind="spraying").json()["products"]
-    assert p == {"name": "Glifosato 36", "lastRate": 2, "lastUnit": "L/ha", "lastUsed": "2026-06-01"}
+    assert p == {"name": "Glifosato 36", "lastRate": 2, "lastUnit": "L/ha", "lastUsed": "2026-06-01", "registryRef": None}
 
 
 def test_wrapped_values_and_started_at_fallback(env):
@@ -83,7 +83,17 @@ def test_wrapped_values_and_started_at_fallback(env):
                    "productRateUnit": {"type": "Property", "value": "L/ha"},
                    "startedAt": {"@type": "DateTime", "@value": "2026-02-03T05:00:00Z"}}]
     [p] = get(kind="spraying").json()["products"]
-    assert p == {"name": "X", "lastRate": 3, "lastUnit": "L/ha", "lastUsed": "2026-02-03"}
+    assert p == {"name": "X", "lastRate": 3, "lastUnit": "L/ha", "lastUsed": "2026-02-03", "registryRef": None}
+
+
+def test_one_row_per_registry_number_and_by_name_without_one(env):
+    env["ops"] = [{**spray("Producto A", "2026-06-03T00:00:00Z"), "productRegistryRef": "ES-00001"},
+                  {**spray("PRODUCTO A 50", "2026-06-01T00:00:00Z"), "productRegistryRef": {"value": " ES-00001 "}},
+                  {**spray("Producto A", "2026-06-02T00:00:00Z"), "productRegistryRef": "ES-00002"},
+                  spray("producto a", "2026-05-01T00:00:00Z")]
+    rows = get(kind="spraying").json()["products"]
+    assert [(r["name"], r["registryRef"]) for r in rows] == [
+        ("Producto A", "ES-00001"), ("Producto A", "ES-00002"), ("producto a", None)]
 
 
 def test_entities_without_a_name_are_skipped(env):

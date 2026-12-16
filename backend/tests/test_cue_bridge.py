@@ -1,6 +1,7 @@
 """cue_bridge must call CUE under the /api/modules/cue prefix with internal-service auth."""
 from unittest.mock import patch
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -312,3 +313,53 @@ def test_cue_failure_is_502_and_nothing_linked():
     r, upd = _register_with_cue_answer(503, {"error": "ledger_unavailable"})
     assert r.status_code == 502
     upd.assert_not_called()
+
+
+# --- the catalogue searched on the device ----------------------------------------------------------
+
+_CATALOGUE = "/api/field-operations/cue/catalogo"
+
+
+def _catalogue(path, crop=None, answer=None, crop_error=None, error=None):
+    calls = []
+
+    def fake_read(route, params, tenant_id):
+        calls.append((route, params, tenant_id))
+        if error:
+            raise error
+        return answer or {"version": "2026-12-11.3"}
+
+    def fake_get(tenant_id, entity_id):
+        if crop_error:
+            raise crop_error
+        return crop
+
+    with patch.object(cb, "read_catalogue", fake_read), patch.object(cb, "get_entity", fake_get):
+        return _client().get(f"{_CATALOGUE}{path}", headers=_HDR), calls
+
+
+def test_the_compact_catalogue_passes_the_version_the_device_has():
+    r, calls = _catalogue("?version=2026-12-04.2", answer={"version": "2026-12-04.2", "sin_cambios": True})
+    assert r.status_code == 200 and r.json() == {"version": "2026-12-04.2", "sin_cambios": True}
+    assert calls == [("compacto", {"version": "2026-12-04.2"}, "acmefarm")]
+    assert _catalogue("")[1] == [("compacto", {}, "acmefarm")]
+
+
+def test_crop_coverage_asks_for_the_crop_as_the_record_is_judged():
+    r, calls = _catalogue("/cobertura?crop_id=urn:ngsi-ld:AgriCrop:acmefarm:c1", crop=_CROP)
+    assert r.status_code == 200
+    assert calls == [("cobertura", {"cultivo_eppo": "TRZAW", "cultivo": "Trigo blando"}, "acmefarm")]
+
+
+@pytest.mark.parametrize("crop", [None, {"id": "urn:c", "type": "AgriCrop"}])
+def test_a_crop_that_cannot_be_matched_is_said_never_answered_as_without_products(crop):
+    r, calls = _catalogue("/cobertura?crop_id=urn:c", crop=crop)
+    assert r.status_code == 200 and r.json()["cultivo_reconocido"] is False and calls == []
+
+
+def test_the_catalogue_failures_are_502_and_a_missing_crop_400():
+    assert _catalogue("/cobertura")[0].status_code == 400
+    assert _catalogue("/cobertura?crop_id=urn:c", crop_error=RuntimeError("orion down"))[0].status_code == 502
+    for error in (httpx.ConnectError("down"), ValueError("not an object")):
+        assert _catalogue("", error=error)[0].status_code == 502
+        assert _catalogue("/cobertura?crop_id=urn:c", crop=_CROP, error=error)[0].status_code == 502
