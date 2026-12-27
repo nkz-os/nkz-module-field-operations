@@ -1114,7 +1114,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
                     id="siex-register-btn"
                     onClick={handleSiex}
                     disabled={siexSaving}
-                    className="w-full text-sm bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold py-2 rounded-lg transition-colors"
+                    className="w-full text-sm bg-nkz-accent-base text-nkz-text-on-accent hover:bg-nkz-accent-strong disabled:opacity-50 font-semibold py-2 rounded-lg transition-colors"
                   >
                     {siexSaving ? t('saving') : `📋 ${t(opType === 'spraying' ? 'siex.registerCue' : 'siex.register')}`}
                   </button>
