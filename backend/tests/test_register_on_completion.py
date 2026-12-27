@@ -33,7 +33,7 @@ def cue(monkeypatch):
     """A tenant with CUE and a completed spraying; `state` drives what CUE answers."""
     state = SimpleNamespace(
         enabled=(T,), posts=[], links=[], answer=Answer(201, {"id": RECORD, "faltan": ["bbch"]}), installs_error=None,
-        entity={"id": OP, "operationType": {"value": "spraying"}, "status": {"value": "completed"}})
+        entity={"id": OP, "type": "AgriParcelOperation", "operationType": {"value": "spraying"}, "status": {"value": "completed"}})
 
     async def installed(module_id, **kw):
         assert module_id == "cue" and kw["timeout"] <= 5
@@ -86,8 +86,8 @@ def test_not_knowing_whether_cue_is_installed_registers_nothing(cue):
 
 
 @pytest.mark.parametrize("entity", [
-    {"id": OP, "operationType": {"value": "fertilization"}, "status": {"value": "completed"}},
-    {"id": OP, "operationType": {"value": "spraying"}, "status": {"value": "ended"}}, None])
+    {"id": OP, "type": "AgriParcelOperation", "operationType": {"value": "fertilization"}, "status": {"value": "completed"}},
+    {"id": OP, "type": "AgriParcelOperation", "operationType": {"value": "spraying"}, "status": {"value": "ended"}}, None])
 def test_only_a_completed_spraying(cue, entity):
     cue.entity = entity
     assert run() is None and cue.posts == []
@@ -131,7 +131,7 @@ def _complete(monkeypatch, op_type, outcome):
         calls.append((tenant, op, list(saved)))
         return outcome
     saved = []
-    entity = {"id": OP, "operationType": {"value": op_type}, "status": {"value": "incomplete"},
+    entity = {"id": OP, "type": "AgriParcelOperation", "operationType": {"value": op_type}, "status": {"value": "incomplete"},
               **{f: {"value": 1} for f in ("productName", "productRate", "fertilizerType", "fertilizerRate", "tillageType")}}
     monkeypatch.setattr(ops, "get_entity", lambda t, i: entity if i == OP else None)
     monkeypatch.setattr(ops, "complete_operation", lambda *a, **k: saved.append(k) or {"status": "x"})

@@ -17,7 +17,7 @@ from ..services.photo_service import upload_label_photo, get_label_photo
 from ..services.work_order_service import create_external_work_order
 from ..state_machine import SENSOR_REVOKE_ACTORS, can_transition, validate_completion_fields, validate_sowing_method
 from ..orion_ops import (
-    create_operation, get_entity, update_entity_attrs,
+    create_operation, get_entity, is_operation, update_entity_attrs,
     start_operation, complete_operation,
     enrich_from_isobus, query_operations, extrapolate_to_full_parcel,
 )
@@ -182,7 +182,7 @@ def _user_creatable(body: dict) -> None:
 
 def _get_or_404(tenant_id: str, operation_id: str) -> dict:
     entity = get_entity(tenant_id, operation_id)
-    if not entity:
+    if not is_operation(entity):
         raise HTTPException(404, f"Operation not found: {operation_id}")
     return entity
 

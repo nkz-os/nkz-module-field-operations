@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.orion_ops import is_operation
 
 client = TestClient(app)
 # From the schema: app.routes does not list the routes of an included router.
@@ -24,7 +25,7 @@ OTHER = [
 
 
 def _call(method, path, operation_id, role):
-    kw = {"json": {"reason": "r", "parcel_area_ha": 1}} if method != "GET" else {}
+    kw = {"json": {"reason": "r", "parcel_area_ha": 1, "notes": "n"}} if method != "GET" else {}
     if path.endswith("label-photo"):
         kw = {"files": {"label_photo": ("a.jpg", b"x", "image/jpeg")}}
     return client.request(method, path.replace("{operation_id}", operation_id), headers={
@@ -47,6 +48,29 @@ def test_another_id_is_not_found_and_never_reaches_the_broker(method, path, othe
     assert resp.status_code == 404, resp.text
     assert resp.json()["detail"].startswith("Operation not found: ")
     broker.assert_not_called()
+
+
+@pytest.mark.parametrize("method,path", ROUTES)
+@pytest.mark.parametrize("held", ["Device", "AgriParcelOperationPlan", ["AgriParcel"], [], None])
+def test_an_operation_id_held_by_another_type_is_not_found_and_not_written(method, path, held):
+    operation_id = "urn:ngsi-ld:AgriParcelOperation:tenant-a:op1"
+    with patch("app.orion_ops.SyncOrionClient") as broker, patch("app.orion_ops.requests") as raw:
+        raw.HTTPError = RuntimeError
+        broker.return_value.get_entity.return_value = {
+            "id": operation_id, "type": held, "status": {"type": "Property", "value": "incomplete"},
+        }
+        resp = _call(method, path, operation_id, "TenantAdmin")
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["detail"] == f"Operation not found: {operation_id}"
+    # One read, nothing else.
+    assert [c[0] for c in broker.return_value.method_calls] == ["get_entity"]
+    assert raw.method_calls == []
+
+
+@pytest.mark.parametrize("held", ["AgriParcelOperation", "x:AgriParcelOperation", ["AgriParcelOperation"],
+                                  "https://example.org/ns/AgriParcelOperation", "https://example.org/ns#AgriParcelOperation"])
+def test_the_forms_of_the_type(held):
+    assert is_operation({"type": held})
 
 
 @pytest.mark.parametrize("operation_id", [

@@ -18,7 +18,7 @@ RECORD = "urn:ngsi-ld:AgriPhytosanitary:acme:op1"
 
 def _op(status="completed", op_type="spraying", record=True, machine=None, operator=None, **extra):
     entity = {
-        "id": OP,
+        "id": OP, "type": "AgriParcelOperation",
         "hasAgriParcel": {"type": "Relationship", "object": "urn:ngsi-ld:AgriParcel:acme:p1"},
         "operationType": {"value": op_type}, "status": {"value": status},
         "productName": {"value": "Fungicida X"},
