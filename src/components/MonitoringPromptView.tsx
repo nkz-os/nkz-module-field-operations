@@ -33,7 +33,7 @@ export function MonitoringPromptView(p: MonitoringPromptViewProps) {
         <div className="flex justify-end gap-2 p-4 border-t border-nkz-border">
           {p.result ? (
             <button id="monitoring-close" type="button" onClick={p.onClose}
-              className="text-sm font-medium rounded-md px-3 py-1.5 bg-nkz-accent-base text-white">
+              className="text-sm font-medium rounded-md px-3 py-1.5 bg-nkz-accent-base text-nkz-text-on-accent">
               {t('monitoring.close')}
             </button>
           ) : (
@@ -43,7 +43,7 @@ export function MonitoringPromptView(p: MonitoringPromptViewProps) {
                 {t('monitoring.skip')}
               </button>
               <button id="monitoring-activate" type="button" onClick={p.onActivate} disabled={p.busy}
-                className="text-sm font-medium rounded-md px-3 py-1.5 bg-nkz-accent-base text-white disabled:opacity-50">
+                className="text-sm font-medium rounded-md px-3 py-1.5 bg-nkz-accent-base text-nkz-text-on-accent disabled:opacity-50">
                 {t('monitoring.activate')}
               </button>
             </>

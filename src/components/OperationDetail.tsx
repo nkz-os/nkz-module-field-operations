@@ -1098,7 +1098,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
                         id="sensor-confirm-btn"
                         onClick={handleSensorAction}
                         disabled={saving}
-                        className="w-full text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
+                        className="w-full text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-nkz-text-on-accent font-semibold transition-colors"
                       >
                         {saving ? t('saving') : t(sensorMode === 'correct' ? 'sensorOp.confirmCorrect' : 'sensorOp.confirmRevoke')}
                       </button>
@@ -1157,7 +1157,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
                 id="operation-seed-retry-btn"
                 onClick={() => void addTreatedSeed(seedRetry)}
                 disabled={saving}
-                className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
+                className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-nkz-text-on-accent font-semibold transition-colors"
               >
                 {t('seed.retry')}
               </button>
@@ -1183,7 +1183,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
               id="operation-start-btn"
               onClick={() => void handleStart()}
               disabled={starting}
-              className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
+              className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-nkz-text-on-accent font-semibold transition-colors"
             >
               {starting ? t('planned.starting') : t('planned.start')}
             </button>
@@ -1220,7 +1220,7 @@ const OperationDetail: React.FC<OperationDetailProps> = ({ operation: given, par
               onClick={() => handleComplete()}
               disabled={saving || sprayMissing.length > 0 || (sprayEditable && (standing.loading || masters.loading))
                 || (opType === 'sowing' && !seedReady(seed))}
-              className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-white font-semibold transition-colors"
+              className="text-sm px-4 py-2 rounded-lg bg-nkz-accent-base hover:bg-nkz-accent-strong disabled:opacity-50 text-nkz-text-on-accent font-semibold transition-colors"
             >
               {saving ? t('saving') : t('form.complete')}
             </button>
