@@ -1,36 +1,15 @@
 """User routes trust only a gateway-signed identity (X-Auth-Signature)."""
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from nkz_platform_sdk import auth as sdk_auth
 from nkz_platform_sdk.crypto import generate_hmac_signature
 
-from app.auth import ensure_signature_enforced, gateway_identity
+from app.auth import ensure_signature_enforced
 from app.main import app
 
 SECRET = "test-hmac-secret"
 TOKEN = "user-jwt"
 PUBLIC = {"/healthz", "/readyz", "/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
-
-
-def _dependency_calls(dependant):
-    for dep in dependant.dependencies:
-        yield dep.call
-        yield from _dependency_calls(dep)
-
-
-def _guarded(route) -> bool:
-    calls = set(_dependency_calls(route.dependant))
-    # plan-summary already verifies the signature with the SDK's require_auth.
-    return gateway_identity in calls or any(
-        getattr(c, "__qualname__", "").startswith("require_auth") for c in calls)
-
-
-def test_every_user_route_requires_gateway_identity():
-    unguarded = [r.path for r in app.routes if isinstance(r, APIRoute)
-                 and r.path not in PUBLIC and not r.path.startswith("/internal/")
-                 and not _guarded(r)]
-    assert unguarded == []
 
 
 @pytest.fixture
@@ -49,6 +28,15 @@ def _headers(tenant, signature=None):
     if signature is not None:
         h["X-Auth-Signature"] = signature
     return h
+
+
+def test_every_user_route_refuses_an_unsigned_identity(signed_mode, client):
+    # From the schema: app.routes does not list the routes of an included router.
+    routes = [(m, p) for p, ops in app.openapi()["paths"].items() for m in ops
+              if p not in PUBLIC and not p.startswith("/internal/")]
+    assert len(routes) > 30
+    answers = {(m, p): client.request(m, p, headers=_headers("tenant-a")).status_code for m, p in routes}
+    assert {k: v for k, v in answers.items() if v != 401} == {}
 
 
 def test_unsigned_identity_rejected(signed_mode, client):

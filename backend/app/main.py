@@ -8,7 +8,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
-from .auth import ensure_signature_enforced, gateway_identity
+from .auth import ensure_signature_enforced, gateway_identity, operation_id_only
 from .api.operations import router as operations_router
 from .api.cue_bridge import router as cue_router
 from .api.internal import router as internal_router
@@ -54,8 +54,9 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # User routes: identity verified against the gateway signature (the tenant header is
-# only trusted once its X-Auth-Signature checks out).
-_user = [Depends(gateway_identity)]
+# only trusted once its X-Auth-Signature checks out). Then, a route by operation id
+# only takes the id of an operation.
+_user = [Depends(gateway_identity), Depends(operation_id_only)]
 app.include_router(operations_router, dependencies=_user)
 app.include_router(cue_router, dependencies=_user)
 app.include_router(record_router, dependencies=_user)

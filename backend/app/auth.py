@@ -11,8 +11,9 @@ and do not use this dependency.
 from __future__ import annotations
 
 import logging
+import re
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from nkz_platform_sdk import auth as sdk_auth
 from nkz_platform_sdk.auth import AuthContext, require_auth
 
@@ -24,6 +25,17 @@ async def gateway_identity(request: Request, ctx: AuthContext = require_auth()) 
     request.state.tenant_id = ctx.tenant_id
     request.state.user_id = ctx.user_id
     return ctx
+
+
+# A full match, since the id goes into the broker's URL.
+_OPERATION_ID = re.compile(r"urn:ngsi-ld:AgriParcelOperation:[^/?#%\\\s]+")
+
+
+async def operation_id_only(request: Request) -> None:
+    """404 on a route with ``{operation_id}`` when the id is not that of an operation."""
+    operation_id = request.path_params.get("operation_id")
+    if operation_id is not None and not _OPERATION_ID.fullmatch(operation_id):
+        raise HTTPException(404, f"Operation not found: {operation_id}")
 
 
 def ensure_signature_enforced() -> None:
