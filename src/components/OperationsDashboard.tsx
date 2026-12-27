@@ -83,7 +83,7 @@ const OperationsDashboard: React.FC<OperationsDashboardProps> = ({ parcelId, par
           <button
             id="field-ops-record-sowing"
             onClick={() => { setNotice(null); setRecording('sowing'); }}
-            className="text-xs font-medium rounded-md px-2 py-1 bg-nkz-accent-base text-white"
+            className="text-xs font-medium rounded-md px-2 py-1 bg-nkz-accent-base text-nkz-text-on-accent"
           >
             {t('record.sow')}
           </button>

@@ -50,7 +50,7 @@ const RegistrationResult: React.FC<Props> = ({ operationId, outcome: first, onCl
         <div className="flex justify-end gap-2 p-4 border-t border-nkz-border">
           {canRetry(outcome) && (
             <button id="registration-retry" type="button" onClick={() => void retry()} disabled={saving}
-              className="text-sm font-medium rounded-md px-3 py-1.5 bg-nkz-accent-base text-white disabled:opacity-50">
+              className="text-sm font-medium rounded-md px-3 py-1.5 bg-nkz-accent-base text-nkz-text-on-accent disabled:opacity-50">
               {saving ? t('saving') : t('registration.retry')}
             </button>
           )}

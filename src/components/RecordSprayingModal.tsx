@@ -139,7 +139,7 @@ export function SprayRecordView(p: SprayRecordViewProps) {
             {t('cancel')}
           </button>
           <button id="spray-record-submit" type="button" onClick={p.onSubmit} disabled={!ready}
-            className="text-sm font-medium rounded-md px-3 py-1.5 bg-nkz-accent-base text-white disabled:opacity-50">
+            className="text-sm font-medium rounded-md px-3 py-1.5 bg-nkz-accent-base text-nkz-text-on-accent disabled:opacity-50">
             {p.saving ? t('record.saving') : t('record.submit')}
           </button>
         </div>
