@@ -12,7 +12,7 @@ from nkz_platform_sdk.installations import InstalledTenantsUnavailable, installe
 
 from .. import config
 from ..config import CUE_API_URL, INTERNAL_SERVICE_SECRET, SEED_USE_OPERATION_TYPE
-from ..orion_ops import get_entity
+from ..orion_ops import get_entity, is_operation
 from ..services import spray_correction
 from ..services.cue_client import list_products, read_catalogue
 from ..services.pesticide_validation import crop_identity
@@ -169,7 +169,7 @@ async def register_in_siex(operation_id: str, request: Request):
     entity = get_entity(tenant_id, operation_id)
     if not manager and not _completed_spraying_by(entity, _get_user_id(request)):
         raise HTTPException(403, "Only field_manager, tenant_admin or who completed a spraying can register it")
-    if not entity:
+    if not is_operation(entity):
         raise HTTPException(404, f"Operation not found: {operation_id}")
 
     op_type = entity.get("operationType", {}).get("value", "")
@@ -363,7 +363,7 @@ async def correct_spraying_register_fields(operation_id: str, request: Request, 
 
     from ..orion_ops import get_entity, update_entity_attrs
     entity = get_entity(tenant_id, operation_id)
-    if not entity:
+    if not is_operation(entity):
         raise HTTPException(404, f"Operation not found: {operation_id}")
     if (entity.get("operationType", {}).get("value") != "spraying"
             or entity.get("status", {}).get("value") != "completed"):
@@ -498,7 +498,7 @@ async def assess_spraying(operation_id: str, request: Request, body: dict):
 
     from ..orion_ops import get_entity, update_entity_attrs
     entity = await asyncio.to_thread(get_entity, tenant_id, operation_id)
-    if not entity:
+    if not is_operation(entity):
         raise HTTPException(404, f"Operation not found: {operation_id}")
     if (entity.get("operationType", {}).get("value") != "spraying"
             or entity.get("status", {}).get("value") != "completed"):

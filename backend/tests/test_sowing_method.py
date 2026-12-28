@@ -30,7 +30,7 @@ def test_complete_with_method_on_tillage_is_400():
               "tillageType": {"value": "ploughing"}, "hasAgriParcel": {"object": "urn:p"}}
     with patch("app.api.operations._get_or_404", return_value=entity), \
          patch("app.api.operations.complete_operation") as complete:
-        r = client.post("/api/field-operations/operations/op1/complete",
+        r = client.post("/api/field-operations/operations/urn:ngsi-ld:AgriParcelOperation:tenant-a:op1/complete",
                         json={"sowingMethod": "direct"}, headers=H)
     assert r.status_code == 400
     complete.assert_not_called()
@@ -42,7 +42,7 @@ def test_complete_sowing_with_method_passes_it_through():
               "hasAgriParcel": {"object": "urn:p"}}
     with patch("app.api.operations._get_or_404", return_value=entity), \
          patch("app.api.operations.complete_operation", return_value={}) as complete:
-        r = client.post("/api/field-operations/operations/op1/complete",
+        r = client.post("/api/field-operations/operations/urn:ngsi-ld:AgriParcelOperation:tenant-a:op1/complete",
                         json={"sowingMethod": "direct"}, headers=H)
     assert r.status_code == 200
     assert complete.call_args.kwargs["extra_attrs"] == {"sowingMethod": "direct"}

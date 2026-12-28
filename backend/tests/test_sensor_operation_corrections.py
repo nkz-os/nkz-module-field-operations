@@ -9,7 +9,7 @@ from app.state_machine import can_transition
 client = TestClient(app)
 H = {"X-User-ID": "u1", "X-Tenant-ID": "tenant-a", "X-User-Roles": "field_manager"}
 FARMER = {"X-User-ID": "u2", "X-Tenant-ID": "tenant-a", "X-User-Roles": "Farmer"}
-BASE = "/api/field-operations/operations/op1"
+BASE = "/api/field-operations/operations/urn:ngsi-ld:AgriParcelOperation:tenant-a:op1"
 
 
 def _op(status="completed", source="sensor", op_type="irrigation", log=None):

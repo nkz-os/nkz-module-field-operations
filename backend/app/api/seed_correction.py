@@ -15,7 +15,7 @@ from nkz_platform_sdk import OrionClient
 from nkz_platform_sdk.crops import registry_number_of
 
 from .. import config
-from ..orion_ops import get_entity, update_entity_attrs
+from ..orion_ops import get_entity, is_operation, update_entity_attrs
 from ..services import seed_correction as sc
 from ..services import spray_correction, treated_seed
 from .cue_bridge import _CUE, _cue_headers, _post_record, _record_urn_for, register_completed
@@ -168,7 +168,7 @@ async def read_treated_seed(operation_id: str, request: Request):
     (what the correction form starts from). 422 if it is not a completed sowing; 503 if the broker cannot answer."""
     tenant_id = _get_tenant(request)
     entity = await asyncio.to_thread(get_entity, tenant_id, operation_id)
-    if not entity:
+    if not is_operation(entity):
         raise HTTPException(404, f"Operation not found: {operation_id}")
     if _prop_val(entity.get("operationType")) != "sowing" or _prop_val(entity.get("status")) != "completed":
         raise HTTPException(422, {"code": "not_a_completed_sowing",
@@ -227,7 +227,7 @@ async def correct_treated_seed(operation_id: str, request: Request, body: dict):
     wanted_seed = treated_seed.sowing_attrs(body)
 
     entity = await asyncio.to_thread(get_entity, tenant_id, operation_id)
-    if not entity:
+    if not is_operation(entity):
         raise HTTPException(404, f"Operation not found: {operation_id}")
     if _prop_val(entity.get("operationType")) != "sowing" or _prop_val(entity.get("status")) != "completed":
         raise HTTPException(422, {"code": "not_a_completed_sowing",

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -121,6 +122,13 @@ def create_operation(
 
     logger.info("Created AgriParcelOperation %s (status=%s)", entity_id, status)
     return entity
+
+
+def is_operation(entity: Optional[dict]) -> bool:
+    """True for a stored entity of type AgriParcelOperation (short name, compact name or IRI)."""
+    held = (entity or {}).get("type")
+    return any(isinstance(t, str) and re.split(r"[/#:]", t)[-1] == "AgriParcelOperation"
+               for t in (held if isinstance(held, list) else [held]))
 
 
 def get_entity(tenant_id: str, entity_id: str) -> Optional[dict]:

@@ -188,6 +188,7 @@ def test_siex_register_uses_prefixed_path_and_internal_auth():
     entity = {
         "id": "urn:ngsi-ld:AgriParcelOperation:acmefarm:op1",
         "hasAgriParcel": {"type": "Relationship", "object": "urn:ngsi-ld:AgriParcel:acmefarm:p1"},
+        "type": "AgriParcelOperation",
         "operationType": {"value": "spraying"},
         "productName": {"value": "Fungicida X"},
         "productRegistryRef": {"value": "ES-12345"},
@@ -219,6 +220,7 @@ def test_siex_register_fertilization_maps_cue_fields():
     entity = {
         "id": "urn:ngsi-ld:AgriParcelOperation:acmefarm:op2",
         "hasAgriParcel": {"type": "Relationship", "object": "urn:ngsi-ld:AgriParcel:acmefarm:p1"},
+        "type": "AgriParcelOperation",
         "operationType": {"value": "fertilization"},
         "fertilizerType": {"value": "urea"},
         "fertilizerRate": {"value": 200},
@@ -248,6 +250,7 @@ def test_siex_register_fertilization_maps_cue_fields():
 _SPRAYING = {
     "id": "urn:ngsi-ld:AgriParcelOperation:acmefarm:op1",
     "hasAgriParcel": {"type": "Relationship", "object": "urn:ngsi-ld:AgriParcel:acmefarm:p1"},
+    "type": "AgriParcelOperation",
     "operationType": {"value": "spraying"},
     "productName": {"value": "Fungicida X"},
     "startedAt": {"value": {"@value": "2026-06-30T08:00:00Z"}},
