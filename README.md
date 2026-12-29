@@ -46,13 +46,15 @@ Field operations management for the Nekazari FIWARE platform. Records agricultur
 ```bash
 # Backend
 cd backend
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 uvicorn app.main:app --port 8420
 
 # Frontend
 pnpm install
 pnpm dev
 ```
+
+To change a backend dependency, edit `requirements.in` and run `backend/compile-requirements.sh` (needs uv 0.13.10); add `--upgrade` or `--upgrade-package <name>` to move versions. Test tools are in `requirements-dev.in`.
 
 ## API
 
